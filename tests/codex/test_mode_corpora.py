@@ -10,14 +10,14 @@ _ROOT = Path(__file__).resolve().parents[2]
 _EXPECTED_IDS = {
     "knowledge-base": frozenset(
         {
-            'approval-new',
-            'approval-path',
-            'approval-entities',
-            'approval-move',
-            'approval-rewrite',
-            'approval-reject',
-            'approval-update',
-            'approval-multiple',
+            'publish-new',
+            'publish-path',
+            'publish-entities',
+            'publish-relocate',
+            'publish-correct',
+            'publish-gates',
+            'publish-update',
+            'publish-multiple',
             'navigation-01',
             'navigation-02',
             'navigation-03',
@@ -33,7 +33,7 @@ _EXPECTED_IDS = {
             'entity-confirmation',
             'ontology-narrative',
             'session-retirement',
-            'approval-stale', 'missing-path-round-trip', 'invalid-path-round-trip'
+            'publish-index-queued', 'missing-path-round-trip', 'invalid-path-round-trip'
         }
     ),
     "discoverer": frozenset(

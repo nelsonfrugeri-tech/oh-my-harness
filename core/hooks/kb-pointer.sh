@@ -3,7 +3,7 @@
 # Resolve work|person/<domain>/identity/identity.md by canonical repository_path,
 # then the unique domain directory matching the Git basename. Ambiguity never
 # chooses a project. Read-only; never follows nested symlinks, history or backup.
-# Pending notes are reported separately, including updates inside .pending/.
+# Legacy proposals left in .pending/ by the removed lifecycle are reported separately.
 # Errors fail open silently: a missing pointer must not block session startup.
 set -uo pipefail
 [ "${OMH_RUNTIME:-}" = "1" ] && exit 0
@@ -114,7 +114,7 @@ def main():
         print(NO_KB)
         return
     origin = ' (por diretório, sem nota de identidade)' if fallback else ''
-    warning = f'; {pending} notas pendentes de revisão' if pending else ''
+    warning = f'; {pending} propostas legadas aguardam kb migrate-pending' if pending else ''
     print(f'KB deste projeto{origin}: {active} notas, última em {latest}{warning}; '
           'consulte a knowledge base antes de responder')
 

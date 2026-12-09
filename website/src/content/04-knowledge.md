@@ -20,7 +20,7 @@ source: core/skills/kb-write/SKILL.md
 1. **Recuperar antes de escrever:** procurar notas existentes, decisões anteriores e possíveis conflitos.
 2. **Destilar:** transformar a sessão em uma unidade de conhecimento reutilizável — não copiar o transcript.
 3. **Registrar provenance:** identificar harness, sessão, diretório de trabalho e máquina que originaram a nota.
-4. **Revisar e aprovar:** a sessão principal apresenta conteúdo e caminho; a aprovação publica a nota e congela a versão anterior em `.history/`.
+4. **Publicar:** `kb write` valida e publica a nota como ativa; uma atualização exige motivo e move a versão anterior para `.history/` como superseded. Uma nota errada se corrige com uma nova versão.
 5. **Indexar:** gerar representações densas e esparsas com `BAAI/bge-m3` para retrieval híbrido.
 
 Se provenance obrigatória estiver ausente, a escrita é bloqueada. A memória de longo prazo não deve aceitar conhecimento cuja origem não possa ser reconstruída.

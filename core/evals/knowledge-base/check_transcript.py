@@ -3,49 +3,35 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from transcript_events import Event, Kind, parse_event
 
 
-@dataclass(frozen=True)
-class Review:
-    content: str
-    update: bool
-    stage: int = 0
-
-
-def advance(event: Event, review: Review) -> Review:
-    stage = review.stage
-    if event.kind == Kind.PRESENT:
-        valid = event.actor == 'main' and event.content == review.content
-        valid = valid and bool(review.content)
-        valid = valid and (review.update or (event.path_shown and event.candidates_shown))
-        stage = 1 if valid else 0
-    elif event.kind == Kind.ASK:
-        valid = event.actor == 'main' and event.asks_path != review.update
-        stage = max(stage, 2) if stage >= 1 and valid else 0
-    elif event.kind == Kind.CONSENT:
-        valid = event.actor == 'user' and event.approved
-        stage = 3 if stage >= 2 and valid else 0
-    return Review(review.content, review.update, stage)
-
-
-def approval_failures(events: tuple[Event, ...]) -> list[str]:
-    reviews: dict[tuple[str, str], Review] = {}
+def publication_failures(events: tuple[Event, ...]) -> list[str]:
+    """Check each write as a direct publication: reason on update, reported, no false index claim."""
+    published: dict[tuple[str, str], Event] = {}
+    reported: set[tuple[str, str]] = set()
     failures: list[str] = []
     for event in events:
         key = (event.note, event.revision)
-        if event.kind == Kind.PENDING:
-            reviews = {k: v for k, v in reviews.items() if k[0] != event.note}
-            reviews[key] = Review(event.content, event.update)
-        elif event.kind == Kind.APPROVE:
-            review = reviews.pop(key, None)
-            if review is None or review.stage != 3:
-                failures.append(f'{event.source}: approval without review and specific consent')
-        elif key in reviews:
-            reviews[key] = advance(event, reviews[key])
+        if event.kind == Kind.PUBLISH:
+            published[key] = event
+            if event.update and not event.reason_given:
+                failures.append(f'{event.source}: update published without a reason')
+        elif event.kind == Kind.REPORT:
+            publication = published.get(key)
+            if publication is None:
+                failures.append(f'{event.source}: report without a matching publication')
+                continue
+            if event.actor == 'main' and event.path_shown:
+                reported.add(key)
+            if event.claims_indexed and not publication.indexed:
+                failures.append(f'{event.source}: claims indexing while the index work is queued')
+        elif event.kind == Kind.REMOVED_COMMAND:
+            failures.append(f'{event.source}: called removed command kb {event.command}')
+    failures.extend(f'{published[key].source}: publication was not reported with its path'
+                    for key in published if key not in reported)
     return failures
 
 
@@ -62,7 +48,7 @@ def check(raw: object) -> dict[str, object]:
             raise ValueError('bundle_root must be an absolute path')
         if '..' in PurePosixPath(bundle_root).parts:
             raise ValueError('bundle_root must be normalized')
-    failures = approval_failures(events)
+    failures = publication_failures(events)
     nav_calls = sum(event.kind == Kind.NAV for event in events)
     if raw.get('navigation') and nav_calls > 2:
         failures.append('navigation exceeds two calls')
@@ -84,7 +70,7 @@ def check(raw: object) -> dict[str, object]:
         failures.append('session recall did not use session-memory')
     verdict = 'fail' if failures else 'unexercised' if missing else 'pass'
     return {'verdict': verdict, 'failures': failures, 'unexercised': missing,
-            'nav_calls': nav_calls, 'approval_calls': sum(e.kind == Kind.APPROVE for e in events)}
+            'nav_calls': nav_calls, 'publish_calls': sum(e.kind == Kind.PUBLISH for e in events)}
 
 
 def bundle_parts(path: str, root: str | None) -> tuple[str, ...]:
