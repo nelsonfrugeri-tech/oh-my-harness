@@ -208,6 +208,8 @@ class VersionAndGraphTests(unittest.TestCase):
         changed = replace(note, frontmatter=replace(note.frontmatter, children=('other.md',), related=('peer.md',)))
         self.assertFalse(needs_new_version(note, changed))
         self.assertTrue(needs_new_version(note, replace(note, sections=())))
+        retried = replace(note, frontmatter=replace(note.frontmatter, version=note.frontmatter.version + 1))
+        self.assertFalse(needs_new_version(note, retried))
 
     def test_links_require_existing_active_target_outside_history(self):
         note = sample_note()

@@ -46,7 +46,7 @@ class NoteTemplateTests(unittest.TestCase):
         template = render_template(NoteType.REFERENCE)
         self.assertNotIn('repository_path:', template)
         self.assertNotIn('superseded_reason:', template)
-        self.assertIn('status: pending', template)
+        self.assertIn('status: active', template)
 
 
 if __name__ == '__main__':

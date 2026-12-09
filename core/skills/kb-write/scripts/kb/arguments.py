@@ -1,8 +1,17 @@
 import argparse
 
 
-COMMANDS = ('template', 'validate', 'write', 'approve', 'move', 'reject', 'nav',
-            'check', 'harvest', 'backup', 'search', 'repair')
+COMMANDS = ('template', 'validate', 'write', 'nav', 'check', 'harvest', 'backup', 'search',
+            'repair', 'sync', 'migrate-pending')
+# The pending lifecycle is gone; these names answer with guidance instead of an argparse usage error.
+REMOVED = {
+    'approve': 'kb approve was removed: kb write publishes directly as active. Run kb sync to finish '
+               'interrupted publications or indexing; run kb migrate-pending for legacy .pending/ proposals.',
+    'reject': 'kb reject was removed: there is no pending state to discard. Fix a published note by '
+              'writing a corrected version with --reason.',
+    'move': 'kb move was removed: write a new note (new id) at the new path; the CLI does not retire '
+            'the old path.',
+}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -15,19 +24,20 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument('--identity')
         command.add_argument('--qdrant-url')
         command.add_argument('--collection')
-        if name in {'validate', 'write', 'approve', 'move', 'reject', 'nav', 'repair'}:
+        if name in {'validate', 'write', 'nav', 'repair'}:
             command.add_argument('--path', required=True)
         if name in {'validate', 'write'}:
             command.add_argument('--file', required=True)
             command.add_argument('--approved-degraded', action='store_true')
-        if name in {'validate', 'write', 'approve', 'harvest'}:
+        if name in {'validate', 'write', 'harvest'}:
             command.add_argument('--transcript', required=name == 'harvest')
-        if name in {'write', 'repair', 'move'}:
+        if name in {'write', 'repair'}:
             command.add_argument('--description', action='append', default=[])
         if name == 'write':
             command.add_argument('--reason', default='')
-        if name == 'move':
-            command.add_argument('--to', required=True)
+        if name == 'migrate-pending':
+            command.add_argument('--apply', action='store_true',
+                                 help='publish the proposals; without it nothing is written')
         if name == 'template':
             command.add_argument('type', choices=('decision', 'event', 'procedure', 'reference', 'conversation'))
         if name == 'backup':

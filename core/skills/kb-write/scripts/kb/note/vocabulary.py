@@ -10,9 +10,8 @@ class NoteType(StrEnum):
 
 
 class Status(StrEnum):
-    PENDING = "pending"
+    """A note is active once written; a newer version turns the previous one superseded."""
     ACTIVE = "active"
-    DEPRECATED = "deprecated"
     SUPERSEDED = "superseded"
 
 

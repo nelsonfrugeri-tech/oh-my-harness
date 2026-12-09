@@ -14,7 +14,7 @@ def validate_links(note: Note, context: ValidationContext) -> tuple[ValidationIs
             issues.append(ValidationIssue(field, 'duplicate links are not allowed'))
         for target in targets:
             parts = target.split('/')
-            if target == source or any(part in ('.history', '.pending', 'backup', '..', '.', '') for part in parts):
+            if target == source or any(part in ('.history', '.pending', '.publishing', 'backup', '..', '.', '') for part in parts):
                 issues.append(ValidationIssue(field, 'link must target another current note: ' + target))
                 continue
             candidate = known.get(target)

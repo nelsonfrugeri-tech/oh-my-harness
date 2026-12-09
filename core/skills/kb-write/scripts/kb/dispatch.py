@@ -5,8 +5,7 @@ from kb.adapters.markdown import parse_note
 from kb.adapters.transcript import TranscriptSource
 from kb.app.errors import TranscriptFailure
 from kb.app.outcomes import Degraded, Rejected
-from kb.note.model import NotePath
-from kb.note.vocabulary import NoteType, Scope
+from kb.note.vocabulary import NoteType
 
 
 def dispatch(args, context):
@@ -19,8 +18,10 @@ def dispatch(args, context):
     if args.command == 'harvest':
         from kb.app.harvest import harvest
         return harvest(TranscriptSource(), args.transcript)
-    if args.command in {'write', 'validate', 'approve'}:
+    if args.command in {'write', 'validate'}:
         return _publication(args, context)
+    if args.command in {'sync', 'migrate-pending', 'repair'}:
+        return _maintenance(args, context)
     if args.command == 'backup':
         from kb.adapters.backup_filesystem import FileBackupStore
         from kb.app.backup import backup
@@ -39,18 +40,10 @@ def _publication(args, context):
         try:
             transcript = TranscriptSource().load(args.transcript)
         except (OSError, ValueError) as error:
-            allowed = getattr(args, 'approved_degraded', False)
-            if args.command == 'approve':
-                from kb.app import pending
-                if context.store.exists(pending.paths(args.path)[1]):
-                    allowed = pending.load(context.store, args.path).approved_degraded
-            if not allowed:
+            if not args.approved_degraded:
                 reason = str(error) if isinstance(error, TranscriptFailure) else type(error).__name__
                 return Degraded('Transcript evidence unavailable: ' + reason)
             transcript = None
-    if args.command == 'approve':
-        from kb.app.approve import approve
-        return approve(args.path, context, transcript=transcript)
     note = parse_note(Path(args.file).read_text(), args.path)
     if args.command == 'write':
         from kb.app.write import write
@@ -65,22 +58,26 @@ def _publication(args, context):
 
 
 def _navigation(args, context):
-    if args.command == 'nav':
-        from kb.app.navigate import navigate
-        return navigate(args.path, context)
-    if args.command == 'reject':
-        from kb.app.reject import reject
-        return reject(args.path, context)
-    if args.command == 'move':
-        from kb.app.move import move
-        parts = args.to.split('/')
-        if len(parts) < 4 or parts[-1] != parts[-2] + '.md':
-            raise ValueError('Expected scope/domain/name/name.md')
-        target = NotePath(Scope(parts[0]), parts[1], tuple(parts[2:-2]), parts[-2])
-        return move(args.path, target, context, descriptions=_descriptions(args.description))
+    from kb.app.navigate import navigate
+    return navigate(args.path, context)
+
+
+def _maintenance(args, context):
+    from kb.app import index_sync, legacy_pending
+    if args.command == 'migrate-pending':
+        from kb.app.migrate import migrate_pending
+        return migrate_pending(context, apply=args.apply)
+    if legacy_pending.find(context.store):
+        from kb.app.write import LEGACY_PENDING
+        return Rejected((LEGACY_PENDING,))
+    if args.command == 'sync':
+        from kb.app.sync import sync
+        return sync(context)
     from kb.app.repair import repair
     repair(context, context.store.read(args.path), _descriptions(args.description))
-    return {'status': 'Repaired', 'path': args.path}
+    drained = index_sync.drain(context)
+    return {'status': 'Repaired', 'path': args.path, 'index_queue': drained.remaining,
+            'index_error': drained.error}
 
 
 def _descriptions(values):

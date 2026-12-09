@@ -22,8 +22,11 @@ class FileNoteStore(NoteStorePort):
         return target
 
     def read(self, path: str, logical_path: str | None = None) -> Note:
+        return self.parse(self.read_text(path), logical_path or path)
+
+    def parse(self, text: str, logical_path: str) -> Note:
         from kb.adapters.markdown import parse_note
-        return parse_note(self.read_text(path), logical_path or path)
+        return parse_note(text, logical_path)
 
     def write(self, note: Note, path: str | None = None) -> None:
         from kb.adapters.markdown import render_note

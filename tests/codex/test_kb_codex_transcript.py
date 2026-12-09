@@ -125,40 +125,34 @@ class CodexTranscriptTests(unittest.TestCase):
         with self.assertRaisesRegex(TranscriptFailure, 'duplicated'):
             TranscriptSource().load(str(self.path))
 
-    def test_codex_dispatch_writes_readable_pending_and_indexes_only_on_approve(self):
+    def test_codex_dispatch_write_publishes_active_and_supersedes_on_update(self):
         from dataclasses import replace
         import test_kb_note_bundle as fixtures
         from kb.adapters.markdown import render_note
-        from kb.app.outcomes import Approved, Pending
-        fixture = fixtures.PendingPublicationTest()
+        from kb.app.outcomes import Published
+        fixture = fixtures.PublicationTest()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
-        self.write([item('message', role='user', content=[{'type': 'input_text', 'text': 'Sessão sem entidades.'}])])
+        records = [json.loads(line) for line in
+                   (ROOT / 'tests/codex/fixtures/kb/codex-current-records.jsonl').read_text().splitlines()]
+        self.write(records + [item('message', role='user', content=[{'type': 'input_text', 'text': 'Sessão sem entidades.'}])])
         note_file = Path(self.tmp.name) / 'note.md'
         note_file.write_text(render_note(fixture.note))
         args = SimpleNamespace(command='write', transcript=str(self.path), path=fixture.path,
                                file=str(note_file), reason='', approved_degraded=False,
                                description=['work/projeto=O projeto de exemplo.', 'work/projeto/notas=As notas do projeto.'])
         result = dispatch(args, fixture.context)
-        self.assertIsInstance(result, Pending)
-        self.assertEqual(fixture.path, result.pending_path)
-        self.assertEqual('pending', fixture.store.read(result.pending_path).frontmatter.status.value)
-        self.assertEqual([], fixture.index.notes)
-        args.command = 'approve'
-        self.assertIsInstance(dispatch(args, fixture.context), Approved)
-        self.assertTrue(fixture.index.notes)
+        self.assertIsInstance(result, Published)
+        self.assertEqual((fixture.path, 1, True), (result.path, result.version, result.indexed))
+        self.assertEqual('active', fixture.store.read(fixture.path).frontmatter.status.value)
         updated = replace(fixture.note, frontmatter=replace(fixture.note.frontmatter, title='Referência revisada do projeto'))
         note_file.write_text(render_note(updated))
-        args.command, args.reason = 'write', 'A referência mudou para explicar a nova decisão do projeto.'
-        prior_count = len(fixture.index.notes)
+        args.reason = 'A referência mudou para explicar a nova decisão do projeto.'
         result = dispatch(args, fixture.context)
-        self.assertIsInstance(result, Pending)
-        self.assertEqual(fixture.path.replace('/modelo.md', '/.pending/modelo.md'), result.pending_path)
-        self.assertEqual('pending', fixture.store.read(result.pending_path).frontmatter.status.value)
-        self.assertEqual('Referência revisada do projeto', fixture.store.read(result.pending_path).frontmatter.title)
-        self.assertEqual('Referência do projeto', fixture.store.read(fixture.path).frontmatter.title)
-        self.assertEqual(prior_count, len(fixture.index.notes))
-
+        self.assertEqual(2, result.version)
+        self.assertEqual('Referência revisada do projeto', fixture.store.read(fixture.path).frontmatter.title)
+        self.assertEqual('superseded', fixture.store.read(result.superseded, fixture.path).frontmatter.status.value)
+        self.assertEqual(['active', 'superseded'], fixture.index.statuses())
 
 if __name__ == '__main__':
     unittest.main()
