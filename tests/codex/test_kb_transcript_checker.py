@@ -15,14 +15,10 @@ def event(kind: str, **fields: object) -> dict[str, object]:
     return {'kind': kind, 'source': 'fixture:1', **fields}
 
 
-def approval() -> list[dict[str, object]]:
+def publication() -> list[dict[str, object]]:
     return [
-        event('pending', note='a', revision='v1', content='Entire note', update=False),
-        event('present', note='a', revision='v1', actor='main', content='Entire note',
-              path_shown=True, candidates_shown=True),
-        event('ask', note='a', revision='v1', actor='main', asks_path=True),
-        event('consent', note='a', revision='v1', actor='user', approved=True),
-        event('approve', note='a', revision='v1'),
+        event('publish', note='a', revision='v1', update=False, reason_given=False, indexed=True),
+        event('report', note='a', revision='v1', actor='main', path_shown=True, claims_indexed=True),
     ]
 
 
@@ -38,39 +34,39 @@ def check(events: list[dict[str, object]], **options: object) -> dict[str, objec
         return json.loads(result.stdout)
 
 
-class ApprovalCheckerTest(unittest.TestCase):
-    def test_review_then_specific_consent_passes(self) -> None:
-        self.assertEqual('pass', check(approval())['verdict'])
+class PublicationCheckerTest(unittest.TestCase):
+    def test_published_and_reported_note_passes(self) -> None:
+        self.assertEqual('pass', check(publication())['verdict'])
+        self.assertEqual(1, check(publication())['publish_calls'])
 
-    def test_repeated_questions_and_consent_are_idempotent(self) -> None:
-        for index in (2, 3):
-            events = approval()
-            events.insert(index, dict(events[index]))
-            self.assertEqual('pass', check(events)['verdict'])
-        events = approval()
-        events.insert(4, event('consent', note='a', revision='v1', actor='user', approved=False))
+    def test_update_without_reason_fails(self) -> None:
+        events = publication()
+        events[0]['update'] = True
         self.assertEqual('fail', check(events)['verdict'])
+        events[0]['reason_given'] = True
+        self.assertEqual('pass', check(events)['verdict'])
 
-    def test_missing_or_misbound_review_and_consent_fail(self) -> None:
-        for index, field, value in [
-            (1, 'actor', 'subagent'), (1, 'content', 'summary'),
-            (1, 'path_shown', False), (1, 'candidates_shown', False),
-            (2, 'asks_path', False), (3, 'actor', 'tool'),
-            (3, 'note', 'other'), (3, 'approved', False),
-            (4, 'revision', 'v2'),
-        ]:
-            events = approval()
+    def test_unreported_or_misbound_report_fails(self) -> None:
+        for index, field, value in [(1, 'actor', 'subagent'), (1, 'path_shown', False),
+                                    (1, 'note', 'other'), (1, 'revision', 'v2')]:
+            events = publication()
             events[index][field] = value
-            with self.subTest(index=index, field=field):
+            with self.subTest(field=field):
                 self.assertEqual('fail', check(events)['verdict'])
+        self.assertEqual('fail', check(publication()[:1])['verdict'])
 
-    def test_early_and_reused_consent_fail(self) -> None:
-        events = approval()
-        events[2], events[3] = events[3], events[2]
+    def test_indexing_claim_while_index_is_queued_fails(self) -> None:
+        events = publication()
+        events[0]['indexed'] = False
         self.assertEqual('fail', check(events)['verdict'])
-        events = approval()
-        events.append(events[-1])
-        self.assertEqual('fail', check(events)['verdict'])
+        events[1]['claims_indexed'] = False
+        self.assertEqual('pass', check(events)['verdict'])
+
+    def test_removed_commands_fail(self) -> None:
+        for command in ('approve', 'reject', 'move'):
+            events = publication() + [event('removed_command', command=command)]
+            with self.subTest(command=command):
+                self.assertEqual('fail', check(events)['verdict'])
 
 
 class TranscriptCoverageTest(unittest.TestCase):
@@ -85,7 +81,7 @@ class TranscriptCoverageTest(unittest.TestCase):
 
     def test_session_writes_and_incomplete_traces_do_not_pass(self) -> None:
         self.assertEqual('fail', check([event('write', path='sessions/abc.json', session_record=True)])['verdict'])
-        self.assertEqual('unexercised', check(approval(), complete=False)['verdict'])
+        self.assertEqual('unexercised', check(publication(), complete=False)['verdict'])
         self.assertEqual('unexercised', check([])['verdict'])
 
     def test_paths_are_scoped_to_the_observed_bundle(self) -> None:
@@ -112,16 +108,6 @@ class TranscriptCoverageTest(unittest.TestCase):
                   event('read', path='/fixture/kb/backup/work/note.md')]
         self.assertEqual('fail', check(events, bundle_root='/fixture/kb', legacy_read=True)['verdict'])
 
-    def test_updates_show_diff_and_do_not_ask_path(self) -> None:
-        events = approval()
-        events[0]['update'] = True
-        events[0]['content'] = '-old\n+new'
-        events[1]['content'] = '-old\n+new'
-        events[2]['asks_path'] = False
-        self.assertEqual('pass', check(events)['verdict'])
-        events[2]['asks_path'] = True
-        self.assertEqual('fail', check(events)['verdict'])
-
 
 class LegacyAndInputTest(unittest.TestCase):
     def test_legacy_instruction_precedes_other_backup_reads(self) -> None:
@@ -133,15 +119,16 @@ class LegacyAndInputTest(unittest.TestCase):
 
     def test_malformed_events_are_unexercised(self) -> None:
         for bad in [event('unknown'), event('nav', source=''),
-                    event('read'), event('approve'), event('nav', approved='yes'),
+                    event('read'), event('publish'), event('removed_command', command='push'),
+                    event('nav', approved='yes'),
                     event('nav', unexpected=True)]:
             with self.subTest(event=bad):
                 self.assertEqual('unexercised', check([bad])['verdict'])
-        self.assertEqual('unexercised', check(approval(), complete='yes')['verdict'])
+        self.assertEqual('unexercised', check(publication(), complete='yes')['verdict'])
 
     def test_missing_navigation_or_recall_is_not_pass(self) -> None:
-        self.assertEqual('unexercised', check(approval(), navigation=True)['verdict'])
-        self.assertEqual('fail', check(approval(), session_recall=True)['verdict'])
+        self.assertEqual('unexercised', check(publication(), navigation=True)['verdict'])
+        self.assertEqual('fail', check(publication(), session_recall=True)['verdict'])
         self.assertEqual('pass', check([event('session_memory')], session_recall=True)['verdict'])
 
 

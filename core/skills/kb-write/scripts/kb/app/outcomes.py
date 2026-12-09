@@ -2,17 +2,21 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
-class Pending:
+class Published:
+    """The note is active on disk; ``indexed`` is false while search-index work is queued."""
     path: str
-    new_entities: tuple[str, ...]
-    candidates: tuple[str, ...] = ()
-    pending_path: str = ''
+    version: int
+    indexed: bool
+    superseded: str | None = None
+    index_queue: int = 0
+    index_error: str | None = None
 
 
 @dataclass(frozen=True)
-class Approved:
-    path: str
-    version: int
+class Synced:
+    resumed: tuple[str, ...]
+    index_queue: int
+    index_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -26,11 +30,22 @@ class Degraded:
 
 
 @dataclass(frozen=True)
-class Discarded:
+class LegacyPlan:
     path: str
+    updating: bool
+    resumes_approval: bool
+    errors: tuple[str, ...]
 
 
 @dataclass(frozen=True)
-class Moved:
-    old: str
-    new: str
+class MigrationPlanned:
+    """Dry run: nothing was written."""
+    proposals: tuple[LegacyPlan, ...]
+
+
+@dataclass(frozen=True)
+class Migrated:
+    published: tuple[str, ...]
+    rejected: tuple[LegacyPlan, ...]
+    index_queue: int
+    index_error: str | None = None

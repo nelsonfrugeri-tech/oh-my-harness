@@ -408,7 +408,7 @@ class AdapterContractTest(unittest.TestCase):
 
     def test_kb_note_payload_separates_versions_and_excludes_pending(self) -> None:
         content = _ROOT.joinpath("core/skills/kb-infra/SKILL.md").read_text()
-        for rule in ('f"{id}:{version}"', 'Pending never enters', 'superseded',
+        for rule in ('f"{id}:{version}"', 'pending proposals never enter', 'superseded',
                      'path_prefixes', 'url_hosts', 'dates', 'figures'):
             self.assertIn(rule, content)
 

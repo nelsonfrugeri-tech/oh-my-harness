@@ -60,4 +60,4 @@ Degrade explicitly for unavailable remote, code-host, code-graph, web, or runtim
 revision, unknowns, and what was left uninspected.
 
 Identity is a reference note at `<scope>/<domain>/identity/identity.md`. Return candidates to the
-principal session; kb-write stages pending and the principal requests explicit content/path approval.
+principal session; kb-write publishes them as active notes once the principal session requests preservation.

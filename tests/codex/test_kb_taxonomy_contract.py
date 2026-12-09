@@ -20,21 +20,24 @@ class KnowledgeLayoutContractTest(unittest.TestCase):
                      '`type: reference`', '`repository_path`', '`remote_url`', '`default_branch`'):
             self.assertIn(rule, text)
 
-    def test_pending_review_and_frozen_history_are_binding(self) -> None:
-        text = read('core/skills/kb-write/SKILL.md')
-        for rule in ('principal session provides the clickable link', '`pending_path`',
-                     'without another', 'permission question', 'explicit user approval',
-                     'Changed content needs renewed', 'Pending is excluded',
+    def test_direct_publication_and_frozen_history_are_binding(self) -> None:
+        text = ' '.join(read('core/skills/kb-write/SKILL.md').split())
+        for rule in ('publishes the note as `active` at once', 'no pending state',
+                     'no human approval step', 'without another permission question',
+                     '`approve`, `reject`, and `move` no longer exist', '`index_queue`',
+                     'exits 4', '`sync`', '`migrate-pending --apply`',
+                     'exact pt-BR phrase the CLI error names', '`--reason` of 30–500',
                      '.history/<YYYY-MM-DD>--v<N>--<name>.md', 'superseded_reason',
                      'preserving id', 'created_at', 'increments version'):
             self.assertIn(rule, text)
+        self.assertNotIn('awaiting approval', text)
 
     def test_generated_agents_share_collision_and_publication_rules(self) -> None:
         for path in ('agents/knowledge-base.md', 'harness/codex/agents/knowledge-base.toml'):
             text = read(path)
             with self.subTest(path=path):
                 for rule in ('block domain collisions', 'instead of inventing alternate slugs',
-                             'principal session', 'explicit user approval', 'kb.py',
+                             'principal session', 'publish validated notes directly as active', 'kb.py',
                              'backup/INSTRUCTION.md', 'session-memory'):
                     self.assertIn(rule, text)
 

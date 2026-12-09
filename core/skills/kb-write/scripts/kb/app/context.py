@@ -10,3 +10,4 @@ class Context:
     machine_id: str
     index: SearchIndexPort | None = None
     embedder: EmbedderPort | None = None
+    index_unavailable: str | None = None
