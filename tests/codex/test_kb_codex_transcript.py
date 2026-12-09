@@ -93,6 +93,31 @@ class CodexTranscriptTests(unittest.TestCase):
         self.assertEqual(1, text.count('Mensagem espelhada.'))
         self.assertIn('Mensagem apenas no evento.', text)
 
+    def test_current_codex_record_types_are_supported_as_evidence_or_metadata(self):
+        # Synthetic minimal record of each type observed in Codex sessions from 2026-09 to 2026-12.
+        from kb.adapters.transcript import TranscriptSource
+        fixture = str(ROOT / 'tests/codex/fixtures/kb/codex-current-records.jsonl')
+        text = TranscriptSource().load(fixture)
+        for evidence in ('https://example.org/escrita', 'Segmento de voz https://example.org/voz',
+                         'Página injetada https://example.org/pagina', 'https://example.org/agente'):
+            self.assertIn(evidence, text)
+        for metadata in ('catalog-fixture-text', 'goal-fixture-metadata', 'opaque-compaction-fixture',
+                         'opaque-agent-fixture', 'medium'):
+            self.assertNotIn(metadata, text)
+        values = {c.value for c in harvest(TranscriptSource(), fixture).candidates}
+        self.assertTrue({'https://example.org/voz', 'https://example.org/pagina'} <= values)
+
+    def test_unknown_realtime_item_and_anonymous_tool_output_still_fail_closed(self):
+        from kb.adapters.transcript import TranscriptSource
+        for record in ({'type': 'realtime_item', 'payload': {'type': 'future_segment', 'text': 'private-fixture'}},
+                       {'type': 'realtime_item', 'payload': {'type': 'transcript_segment', 'role': 'system',
+                                                             'text': 'private-fixture'}},
+                       item('function_call_output', name='fixture_tool', output='private-fixture')):
+            self.write([{'type': 'session_meta', 'payload': {}}, record])
+            with self.assertRaises(TranscriptFailure) as error:
+                TranscriptSource().load(str(self.path))
+            self.assertNotIn('private-fixture', str(error.exception))
+
     def test_ambiguous_call_identity_is_rejected(self):
         from kb.adapters.transcript import TranscriptSource
         self.write([item('function_call', name='exec_command', call_id='same', arguments='{"cmd":"git remote -v"}'),

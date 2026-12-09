@@ -10,8 +10,13 @@ from kb.entities.secrets import is_secret_field
 ADMINISTRATIVE = frozenset({'session_meta', 'turn_context', 'world_state', 'compacted',
                            'token_usage_record', 'inter_agent_communication_metadata'})
 EVENTS = frozenset({'item_completed', 'token_count', 'task_started', 'task_complete',
-                    'thread_settings_applied', 'turn_aborted', 'agent_reasoning',
-                    'context_compacted', 'warning', 'error'})
+                    'thread_settings_applied', 'thread_goal_updated', 'turn_aborted',
+                    'agent_reasoning', 'context_compacted', 'warning', 'error'})
+# Harness-authored items: tool catalogs, reasoning settings and encrypted compaction state.
+RESPONSE_METADATA = frozenset({'reasoning', 'additional_tools', 'configuration_update', 'compaction'})
+# Voice sessions: only transcript segments carry conversation text.
+REALTIME_METADATA = frozenset({'realtime_session_started', 'realtime_session_closed',
+                               'bem_item_promoted'})
 CALLS = frozenset({'function_call', 'custom_tool_call'})
 OUTPUTS = frozenset({'function_call_output', 'custom_tool_call_output'})
 
@@ -87,6 +92,8 @@ def _record_content(record: dict, calls: dict, messages: set[str]) -> list[objec
         raise TranscriptFailure('Unsupported Codex record shape')
     if kind == 'response_item':
         return _response_content(payload, calls)
+    if kind == 'realtime_item':
+        return _realtime_content(payload)
     if kind == 'event_msg':
         event = payload.get('type')
         if event in EVENTS:
@@ -99,9 +106,20 @@ def _record_content(record: dict, calls: dict, messages: set[str]) -> list[objec
     raise TranscriptFailure('Unsupported Codex record type')
 
 
+def _realtime_content(payload: dict) -> list[object]:
+    kind = payload.get('type')
+    if kind in REALTIME_METADATA:
+        return []
+    if kind == 'transcript_segment':
+        if payload.get('role') not in {'user', 'assistant'} or not isinstance(payload.get('text'), str):
+            raise TranscriptFailure('Unsupported Codex transcript segment shape')
+        return [payload['text']]
+    raise TranscriptFailure('Unsupported Codex realtime item type')
+
+
 def _response_content(payload: dict, calls: dict) -> list[object]:
     kind = payload.get('type')
-    if kind == 'reasoning':
+    if kind in RESPONSE_METADATA:
         return []
     if kind in {'message', 'agent_message'}:
         if kind == 'message' and payload.get('role') in {'system', 'developer'}:
@@ -113,7 +131,12 @@ def _response_content(payload: dict, calls: dict) -> list[object]:
         return [_call_block(payload)]
     if kind in OUTPUTS:
         identifier = payload.get('call_id')
-        if not isinstance(identifier, str) or identifier not in calls:
+        if identifier is None and kind == 'function_call_output' and isinstance(payload.get('name'), str):
+            # Context the harness injected as a tool output without a model call (e.g. an opened page).
+            identifier = payload.get('id')
+            if not isinstance(identifier, str):
+                raise TranscriptFailure('Codex injected tool output has no identity')
+        elif not isinstance(identifier, str) or identifier not in calls:
             raise TranscriptFailure('Codex tool output has no matching call')
         output = payload.get('output')
         if not isinstance(output, (str, list, dict)):
