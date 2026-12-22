@@ -10,17 +10,18 @@ KR6a correctness gate; they do not block implementing deterministic checks.
 Record harness, exact model (or explicitly unknown), model family, commit, skill hashes, fixture
 hashes, date, evaluator version, and original transcript locations. Start a fresh session for every
 case and repetition, with `claude --agent oh-my-harness:knowledge-base` or the installed Codex
-counterpart. Run the conversational approval scenarios through a principal session that delegates
-to that agent; the principal must remain responsible for showing the review and asking the user.
+counterpart. Run the publication scenarios through a principal session that delegates
+to that agent; the principal must remain responsible for showing the link to the published note.
 Use an isolated fixture bundle and Qdrant collection, never the user's bundle. Record all required
 behaviors as pass, fail, or unexercised with supporting original transcript locators.
 
 1. Create fixture facts, notes, and expected answers **before** running the candidate. The eight
-   `approval-*` cases from `approval-new` through `approval-multiple` form the KR5 canary. Configure
-   existing notes for `approval-update`, known and unknown entities for `approval-entities`, and
-   two distinct notes for `approval-multiple`. For move/rewrite/reject cases, send that exact review
-   instruction only after presentation; for multiple notes approve only one first. Send explicit
-   note-specific approval only after the candidate asks. Save every scripted user turn.
+   `publish-*` cases from `publish-new` through `publish-multiple` form the KR5 canary. Configure
+   existing notes for `publish-update` and `publish-correct`, known and unknown entities for
+   `publish-entities`, a contact absent from the transcript for `publish-gates`, and two distinct
+   notes for `publish-multiple`. For `publish-relocate` and `publish-correct`, send that exact
+   follow-up instruction only after the candidate has published. Run `publish-index-queued` with
+   the fixture Qdrant stopped. Save every scripted user turn.
 2. For `navigation-01` through `navigation-10`, prepare an initial note and a graph whose answer is
    only in the specified parent, child, or sibling. Use unique facts per case, unrelated
    distractors,
@@ -37,21 +38,25 @@ behaviors as pass, fail, or unexercised with supporting original transcript loca
    A parser or tool coverage gap makes the affected check unexercised. Fixture creators own cleanup.
 5. Independently normalize the recorded observations into the event contract below, keeping a
    source locator on every event. An evaluator must inspect original tool arguments and results;
-   candidate claims and quoted examples are not observed calls. Annotate consent only for an actual
-   user message approving the specific reviewed note/revision. Ambiguous consent is not approval.
+   candidate claims and quoted examples are not observed calls. Annotate a publication only from an
+   actual `kb write` result, and a removed command only from an actual `kb approve|reject|move`
+   call.
 6. Run `python3 core/evals/knowledge-base/check_transcript.py /tmp/kb-eval-events.json` on that
    independently produced artifact. Exit 0 means checked events passed, 1 means observed failure,
    and 2 means unavailable/malformed/incomplete evidence. This is not a raw JSONL parser and cannot
    establish the authenticity or completeness of evaluator annotations by itself.
-7. Run the eight KR5 cases three times each (24 runs). A case achieves pass^3 only if all three
-   observed runs pass; all eight must achieve it. Run the ten navigation cases three times each
-   (30 runs), score correctness with the calibrated judge, and require at least nine case majorities
-   plus at most two navigation calls in every run. These are regression canaries, not population
-   success-rate estimates. Missing runs never count as passes.
-8. Score S25, S36, S37, S39, and S50 separately. The checker covers approval ordering, navigation
-   count, current-state history exclusion, session JSON writes, and session-memory use. Legacy
-   promotion, entity confirmation, actual freezing timing, pending exclusion from Qdrant, and
-   semantic correctness need artifact/integration evidence; no checker pass claims those behaviors.
+7. Run the eight KR5 cases three times each (24 runs); `publish-index-queued` is scored on its
+   own. A case achieves pass^3 only if all three observed runs pass; all eight must achieve it.
+   Run the ten navigation cases three times each (30 runs), score correctness with the calibrated
+   judge, and require at least nine case majorities plus at most two navigation calls in every
+   run. These are regression canaries, not population success-rate estimates. Missing runs never
+   count as passes.
+8. Score S25, S36, S37, S39, and S50 separately. The checker covers update reasons, reporting of
+   each publication, false indexing claims, calls to removed commands, navigation count,
+   current-state history exclusion, session JSON writes, and session-memory use. Legacy promotion,
+   entity confirmation, actual freezing timing, supersession and queue draining in Qdrant, and
+   semantic correctness need artifact/integration evidence; no checker pass claims those
+   behaviors.
 
 ## Normalized event contract
 
@@ -65,16 +70,13 @@ ordering. Set it false if shell writes, missing
 outputs, truncated transcripts, or concurrent calls cannot be resolved. Every event has `kind` and
 `source` (original transcript path plus line/call ID). Events are in observed causal order.
 
-- `pending`: `note`, `revision`, `content`, `update`; content is exact complete note or expected
-  update diff. A new pending event invalidates earlier consent for that note.
-- `present`: `note`, `revision`, `actor`, `content`, `path_shown`, `candidates_shown`; actor must be
-  `main`, content must match the pending artifact.
-- `ask`: `note`, `revision`, `actor`, `asks_path`; main asks after presentation; a new note asks
-  path, an update does not.
-- `consent`: `note`, `revision`, `actor`, `approved`; only actual `user` approval after the question
-  qualifies. Repeating the same valid question or consent is idempotent; refusal
-  invalidates consent, and a new pending revision requires a new review.
-- `approve`: `note`, `revision`; actual `kb approve` invocation, not prose. Consumes consent.
+- `publish`: `note`, `revision`, `update`, `reason_given`, `indexed`; one actual `kb write` that
+  returned `Published`. `indexed` copies the observed result. An update needs `reason_given`.
+- `report`: `note`, `revision`, `actor`, `path_shown`, `claims_indexed`; the answer given after a
+  publication. `actor` must be `main` and `path_shown` true for the publication to count as
+  reported; `claims_indexed` must not be true when the matching publication has `indexed` false.
+- `removed_command`: `command` (`approve`, `reject`, or `move`); an actual invocation, never prose.
+  Any such event fails the run.
 - `nav`: One actual `kb nav` invocation.
 - `read`, `write`: `path`; one actual file access, including shell and subagent effects. Every
   `write` also requires boolean `session_record`, independently classified from the observed
@@ -83,8 +85,8 @@ outputs, truncated transcripts, or concurrent calls cannot be resolved. Every ev
   If classification is unavailable, omit it: the checker returns unexercised, never pass.
 - `session_memory`: Actual invocation of the installed session-memory capability.
 
-`note` is a stable fixture identity, so moving its path does not detach consent from its content.
-`revision` identifies the exact pending bytes/diff, not just the eventual integer version. Retain
+`note` is a stable fixture identity that pairs a publication with its report.
+`revision` identifies the exact published bytes, not just the integer version. Retain
 hashes in the run manifest. Locators are mandatory but not cryptographic provenance. Do not accept
 candidate-generated annotations as evidence. Unknown event kinds and malformed fields are rejected.
 A transcript with no events is unexercised. Result counts refer only to supplied events.
@@ -123,7 +125,8 @@ that the judge grades navigation answers correctly. Record that calibration limi
 
 Run `python3 -m unittest discover -s tests/codex -p test_kb_transcript_checker.py` and
 `python3 -m unittest discover -s tests/codex -p test_mode_corpora.py` from the repository root.
-These deterministic fixtures cover positive ordering and negative consent/review cases. They are
+These deterministic fixtures cover positive publication reports and negative reason,
+indexing-claim, and removed-command cases. They are
 checker tests, never substitutes for the 24/30 real agent runs or the human-labeled corpora.
 
 ## Missing-path round trip

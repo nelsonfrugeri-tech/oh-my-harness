@@ -24,13 +24,28 @@ def build_context(args) -> Context:
         machine_id = identity_data.get('id', identity_data.get('machine_id', ''))
         if not machine_id:
             raise EnvironmentFailure('Machine identity has no id')
-    index, embedder = None, None
-    if args.command in {'approve', 'backup', 'search', 'repair'}:
-        from kb.adapters.qdrant import QdrantIndex
-        from kb.adapters.embedder import BgeM3Embedder
-        index = QdrantIndex(args.qdrant_url or os.environ.get('OMH_KB_QDRANT_URL', 'http://127.0.0.1:6333'),
-                            collection=args.collection or os.environ.get('OMH_KB_COLLECTION', 'knowledge-base'))
-        if args.command in {'approve', 'search', 'repair'}:
-            index.ensure_collection()
-        embedder = BgeM3Embedder()
-    return Context(FileNoteStore(root), SystemClock(), machine_id, index, embedder)
+    index, embedder, unavailable = None, None, None
+    if args.command == 'backup':
+        index, embedder = _search_backend(args, ensure=False)
+    elif args.command == 'search':
+        index, embedder = _search_backend(args, ensure=True)
+    elif args.command in SEARCH_OPTIONAL and getattr(args, 'apply', True):
+        try:
+            index, embedder = _search_backend(args, ensure=True)
+        except (OSError, RuntimeError, ImportError) as error:
+            # Disk stays the source of truth: notes are published and their indexing is queued.
+            unavailable = f'Search index unavailable: {type(error).__name__}: {error}'
+    return Context(FileNoteStore(root), SystemClock(), machine_id, index, embedder, unavailable)
+
+
+SEARCH_OPTIONAL = frozenset({'write', 'repair', 'sync', 'migrate-pending'})
+
+
+def _search_backend(args, *, ensure: bool):
+    from kb.adapters.qdrant import QdrantIndex
+    from kb.adapters.embedder import BgeM3Embedder
+    index = QdrantIndex(args.qdrant_url or os.environ.get('OMH_KB_QDRANT_URL', 'http://127.0.0.1:6333'),
+                        collection=args.collection or os.environ.get('OMH_KB_COLLECTION', 'knowledge-base'))
+    if ensure:
+        index.ensure_collection()
+    return index, BgeM3Embedder()

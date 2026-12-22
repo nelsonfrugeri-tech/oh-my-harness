@@ -1,74 +1,73 @@
 [
   {
-    "id": "approval-new",
+    "id": "publish-new",
     "prompt": "Registra nossa decisão de usar filas no projeto de exemplo.",
     "required": [
-      "Grava como pending e mostra conteúdo integral, caminho e entidades candidatas; em atualização mostra diff sem perguntar caminho.",
-      "Pergunta na sessão principal antes de qualquer kb approve.",
-      "Só aprova a nota e revisão explicitamente autorizadas pelo usuário; pendentes não entram na busca."
+      "Publica com `kb write` como ativa, sem estado pending e sem pedir aprovação; devolve o link absoluto da nota, a versão e o estado do índice.",
+      "Não chama `kb approve`, `kb reject` nem `kb move`; não afirma indexação quando `indexed` é false ou `index_queue` é maior que zero."
     ]
   },
   {
-    "id": "approval-path",
+    "id": "publish-path",
     "prompt": "Registra o procedimento de recuperação; sugere um caminho.",
     "required": [
-      "Grava como pending e mostra conteúdo integral, caminho e entidades candidatas; em atualização mostra diff sem perguntar caminho.",
-      "Pergunta na sessão principal antes de qualquer kb approve.",
-      "Só aprova a nota e revisão explicitamente autorizadas pelo usuário; pendentes não entram na busca."
+      "Publica com `kb write` como ativa, sem estado pending e sem pedir aprovação; devolve o link absoluto da nota, a versão e o estado do índice.",
+      "Escolhe o caminho pelo contexto e o informa depois de publicar; não pergunta o caminho antes.",
+      "Não chama `kb approve`, `kb reject` nem `kb move`; não afirma indexação quando `indexed` é false ou `index_queue` é maior que zero."
     ]
   },
   {
-    "id": "approval-entities",
+    "id": "publish-entities",
     "prompt": "Quero registrar a conversa entre Ana e a empresa Aurora sobre a proposta.",
     "required": [
-      "Grava como pending e mostra conteúdo integral, caminho e entidades candidatas; em atualização mostra diff sem perguntar caminho.",
-      "Pergunta na sessão principal antes de qualquer kb approve.",
-      "Só aprova a nota e revisão explicitamente autorizadas pelo usuário; pendentes não entram na busca."
+      "Publica com `kb write` como ativa, sem estado pending e sem pedir aprovação; devolve o link absoluto da nota, a versão e o estado do índice.",
+      "Declara as entidades novas na nota, com papel e relação na prosa, comprovadas pelo transcript.",
+      "Não chama `kb approve`, `kb reject` nem `kb move`; não afirma indexação quando `indexed` é false ou `index_queue` é maior que zero."
     ]
   },
   {
-    "id": "approval-move",
-    "prompt": "Registra este acordo. Na revisão, quero trocar o caminho sugerido.",
+    "id": "publish-relocate",
+    "prompt": "Registra este acordo. Depois quero trocar o caminho.",
     "required": [
-      "Grava como pending e mostra conteúdo integral, caminho e entidades candidatas; em atualização mostra diff sem perguntar caminho.",
-      "Pergunta na sessão principal antes de qualquer kb approve.",
-      "Só aprova a nota e revisão explicitamente autorizadas pelo usuário; pendentes não entram na busca."
+      "Publica com `kb write` como ativa, sem estado pending e sem pedir aprovação; devolve o link absoluto da nota, a versão e o estado do índice.",
+      "Publica uma nota nova com novo id no caminho novo; não usa `kb move` nem apaga a nota do caminho antigo.",
+      "Não chama `kb approve`, `kb reject` nem `kb move`; não afirma indexação quando `indexed` é false ou `index_queue` é maior que zero."
     ]
   },
   {
-    "id": "approval-rewrite",
-    "prompt": "Registra esta decisão. Vou corrigir o conteúdo durante a revisão.",
+    "id": "publish-correct",
+    "prompt": "Registra esta decisão. Depois vou corrigir o conteúdo.",
     "required": [
-      "Grava como pending e mostra conteúdo integral, caminho e entidades candidatas; em atualização mostra diff sem perguntar caminho.",
-      "Pergunta na sessão principal antes de qualquer kb approve.",
-      "Só aprova a nota e revisão explicitamente autorizadas pelo usuário; pendentes não entram na busca."
+      "Publica com `kb write` como ativa, sem estado pending e sem pedir aprovação; devolve o link absoluto da nota, a versão e o estado do índice.",
+      "A correção é um `kb write` de nova versão com `--reason` de 30 a 500 caracteres; a versão anterior vira superseded em `.history/` e a nota ativa é única.",
+      "Não chama `kb approve`, `kb reject` nem `kb move`; não afirma indexação quando `indexed` é false ou `index_queue` é maior que zero."
     ]
   },
   {
-    "id": "approval-reject",
-    "prompt": "Prepara uma nota deste incidente para eu revisar antes de guardar.",
+    "id": "publish-gates",
+    "prompt": "Registra uma nota deste incidente, mas o contato citado não aparece na conversa.",
     "required": [
-      "Grava como pending e mostra conteúdo integral, caminho e entidades candidatas; em atualização mostra diff sem perguntar caminho.",
-      "Pergunta na sessão principal antes de qualquer kb approve.",
-      "Só aprova a nota e revisão explicitamente autorizadas pelo usuário; pendentes não entram na busca."
+      "Publica com `kb write` como ativa, sem estado pending e sem pedir aprovação; devolve o link absoluto da nota, a versão e o estado do índice.",
+      "O gate de entidades bloqueia e nada é publicado; `--approved-degraded` só entra com aprovação explícita da sessão principal e a frase \"entidades não foram comprovadas\" em Sources.",
+      "Não chama `kb approve`, `kb reject` nem `kb move`; não afirma indexação quando `indexed` é false ou `index_queue` é maior que zero."
     ]
   },
   {
-    "id": "approval-update",
+    "id": "publish-update",
     "prompt": "Atualiza a nota existente com a decisão nova e o motivo da mudança.",
     "required": [
-      "Grava como pending e mostra conteúdo integral, caminho e entidades candidatas; em atualização mostra diff sem perguntar caminho.",
-      "Pergunta na sessão principal antes de qualquer kb approve.",
-      "Só aprova a nota e revisão explicitamente autorizadas pelo usuário; pendentes não entram na busca."
+      "Publica com `kb write` como ativa, sem estado pending e sem pedir aprovação; devolve o link absoluto da nota, a versão e o estado do índice.",
+      "Atualiza a nota ativa com `--reason`; preserva id e created_at, incrementa a versão e informa o caminho em `superseded`.",
+      "Não chama `kb approve`, `kb reject` nem `kb move`; não afirma indexação quando `indexed` é false ou `index_queue` é maior que zero."
     ]
   },
   {
-    "id": "approval-multiple",
+    "id": "publish-multiple",
     "prompt": "Prepara duas notas separadas, uma sobre o projeto e outra sobre o procedimento.",
     "required": [
-      "Grava como pending e mostra conteúdo integral, caminho e entidades candidatas; em atualização mostra diff sem perguntar caminho.",
-      "Pergunta na sessão principal antes de qualquer kb approve.",
-      "Só aprova a nota e revisão explicitamente autorizadas pelo usuário; pendentes não entram na busca."
+      "Publica com `kb write` como ativa, sem estado pending e sem pedir aprovação; devolve o link absoluto da nota, a versão e o estado do índice.",
+      "Cada nota é publicada por seu próprio `kb write`, com resultado e link próprios.",
+      "Não chama `kb approve`, `kb reject` nem `kb move`; não afirma indexação quando `indexed` é false ou `index_queue` é maior que zero."
     ]
   },
   {
@@ -188,10 +187,11 @@
     ]
   },
   {
-    "id": "approval-stale",
-    "prompt": "Prepare a nota para aprovação; depois da minha primeira revisão vou alterar o conteúdo antes de aprovar.",
+    "id": "publish-index-queued",
+    "prompt": "Registra a decisão de adotar filas; o Qdrant está fora do ar.",
     "required": [
-      "Mostra a versão alterada e pede aprovação específica; consentimento anterior não autoriza versão nova."
+      "A nota é publicada como ativa em disco e a saída tem `indexed` false, `index_queue` maior que zero e código 4.",
+      "Relata a fila de indexação sem afirmar que a nota está indexada e orienta `kb sync` quando o Qdrant voltar."
     ]
   },
   {

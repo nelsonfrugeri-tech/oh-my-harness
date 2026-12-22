@@ -2,9 +2,10 @@ from dataclasses import dataclass, asdict
 from datetime import datetime
 import re
 
+from kb.app import index_sync, journal, legacy_pending
+from kb.app.catalog import legacy_candidate
 from kb.app.context import Context
 from kb.app.graph_check import graph_errors
-from kb.app.pending import load as load_pending
 from kb.entities.proof import prove
 from kb.entities.secrets import find_secrets
 from kb.entities.tables import parse_tables
@@ -21,19 +22,24 @@ class PendingAge:
 
 @dataclass(frozen=True)
 class Checked:
+    """``pending`` lists legacy proposals awaiting ``kb migrate-pending``; ``index_queue`` counts
+    search-index operations awaiting ``kb sync``."""
     errors: tuple[str, ...]
     pending: tuple[PendingAge, ...]
     notes: int
+    index_queue: int = 0
 
 
 def check(context: Context) -> Checked:
-    errors, pending, notes = _artifact_errors(context), [], []
+    errors, notes = _artifact_errors(context) + _root_index_errors(context), []
+    errors.extend(f'{path}: unfinished publication; run kb sync' for path in journal.unfinished(context.store))
+    pending = [_pending_age(proposal, context) for proposal in legacy_pending.find(context.store)]
     origins = {}
     for path in context.store.paths():
         parts = path.split('/')
         if 'backup' in parts or parts[-1] in RESERVED_FILES:
             continue
-        if len(parts) > 1 and parts[-2:] == ['.pending', '.receipt.md']:
+        if '.pending' in parts or journal.FOLDER in parts or legacy_candidate(context.store, path):
             continue
         if re.search(r' \d+\.md$', path):
             errors.append(f'{path}: iCloud conflict copy')
@@ -45,8 +51,6 @@ def check(context: Context) -> Checked:
                 raise ValueError('A frozen version must have status superseded')
             notes.append(note)
             origins[note] = path
-            if note.frontmatter.status == Status.PENDING:
-                pending.append(_pending_age(note, path, context))
         except (ValueError, TypeError, OSError) as error:
             errors.append(f'{path}: {error}')
     active = tuple(note for note in notes if note.frontmatter.status == Status.ACTIVE)
@@ -65,7 +69,8 @@ def check(context: Context) -> Checked:
     errors.extend(f'{identifier}: duplicate id across paths' for identifier, paths in identifiers.items()
                   if len(paths) > 1)
     errors.extend(_orphan_indexes(context))
-    return Checked(tuple(errors), tuple(pending), len(notes))
+    return Checked(tuple(errors), tuple(pending), len(notes),
+                   len(index_sync.queued_operations(context.store)))
 
 
 def _index_errors(note, context):
@@ -111,7 +116,7 @@ def _artifact_errors(context):
         if context.store.exists(path + '/' + parts[-1] + '.md'):
             continue
         descendants = [p for p in context.store.paths() if p.startswith(path + '/')]
-        if _only_pending(descendants, context):
+        if _only_legacy_pending(descendants, context):
             continue
         index = '/'.join(parts[:2]) + '/index.md'
         link = '/'.join(parts[2:]) + '/'
@@ -120,19 +125,21 @@ def _artifact_errors(context):
     return errors
 
 
-def _only_pending(paths, context):
+def _only_legacy_pending(paths, context):
     candidates = [path for path in paths if path.split('/')[-1] not in RESERVED_FILES]
     if not candidates:
         return False
-    for path in candidates:
-        if '/.pending/' in path:
-            continue
-        try:
-            if context.store.read(path).frontmatter.status != Status.PENDING:
-                return False
-        except (ValueError, TypeError, OSError):
-            return False
-    return True
+    return all('/.pending/' in path or legacy_candidate(context.store, path) for path in candidates)
+
+
+def _root_index_errors(context):
+    roots = [path for path in context.store.directories() if '/' not in path and not path.startswith('.')]
+    if not roots:
+        return []
+    if not context.store.exists('index.md'):
+        return ['index.md: missing root index']
+    content = context.store.read_text('index.md')
+    return [f'index.md: missing root directory {root}/' for root in roots if f']({root}/)' not in content]
 
 
 def _orphan_indexes(context):
@@ -151,8 +158,7 @@ def _orphan_indexes(context):
     return errors
 
 
-def _pending_age(note, path, context):
-    metadata = load_pending(context.store, note.path.relative_path)
-    created = datetime.fromisoformat(metadata.at.replace('Z', '+00:00'))
+def _pending_age(proposal, context):
+    created = datetime.fromisoformat(proposal.at.replace('Z', '+00:00'))
     now = datetime.fromisoformat(context.clock.now().replace('Z', '+00:00'))
-    return PendingAge(path, max(0, (now - created).total_seconds()))
+    return PendingAge(proposal.path, max(0, (now - created).total_seconds()))

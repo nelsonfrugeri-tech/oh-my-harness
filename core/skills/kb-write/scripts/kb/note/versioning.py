@@ -8,8 +8,9 @@ from .vocabulary import REASON_LIMITS, Status
 
 def needs_new_version(previous: Note, replacement: Note) -> bool:
     old = previous.frontmatter
+    # Version is assigned on publication, so a retried write of the same content is not a change.
     compared = replace(replacement.frontmatter, parent=old.parent, children=old.children, related=old.related,
-                       updated_at=old.updated_at, status=old.status)
+                       updated_at=old.updated_at, status=old.status, version=old.version)
     return replace(replacement, frontmatter=compared) != previous
 
 

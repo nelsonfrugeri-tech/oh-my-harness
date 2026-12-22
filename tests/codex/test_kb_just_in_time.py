@@ -115,7 +115,7 @@ class KbPointerHookContractTests(unittest.TestCase):
             self._note(f'{scope}/project/a/a.md')
         self.assertIn('Sem KB para este projeto', self._run())
 
-    def test_pending_warning_excludes_history_backup_and_reserved_files(self):
+    def test_legacy_proposal_warning_excludes_history_backup_and_reserved_files(self):
         self._note('work/project/identity/identity.md', repository=self.repo)
         self._note('work/project/new/new.md', status='pending')
         self._note('work/project/identity/.pending/identity.md', status='pending')
@@ -125,12 +125,13 @@ class KbPointerHookContractTests(unittest.TestCase):
         self._note('work/project/INSTRUCTION.md')
         output = self._run()
         self.assertIn('1 notas, última em 2026-10-01', output)
-        self.assertIn('2 notas pendentes de revisão', output)
+        self.assertIn('2 propostas legadas aguardam kb migrate-pending', output)
+        self.assertNotIn('revisão', output)
         self.assertLess(len(output.strip()), 200)
 
-    def test_only_pending_project_still_warns(self):
+    def test_only_legacy_project_still_warns(self):
         self._note('work/project/new/new.md', status='pending')
-        self.assertIn('1 notas pendentes de revisão', self._run())
+        self.assertIn('1 propostas legadas aguardam kb migrate-pending', self._run())
 
     def test_impossible_dates_do_not_replace_latest_valid_date(self):
         self._note('work/project/first/first.md', date='2026-09-20T10:00:00Z')
@@ -143,7 +144,7 @@ class KbPointerHookContractTests(unittest.TestCase):
         outside.mkdir()
         (outside / 'outside.md').write_text('---\nstatus: pending\n---\n')
         (self.kb / 'work/project/external').symlink_to(outside, target_is_directory=True)
-        self.assertNotIn('pendentes', self._run())
+        self.assertNotIn('legadas', self._run())
 
     def test_runtime_is_silent(self):
         self.assertEqual('', self._run(OMH_RUNTIME='1'))
@@ -173,7 +174,7 @@ class ExplorerOnboardingContractTests(unittest.TestCase):
         explorer = roles["explorer"]["description"]
 
         self.assertIn("external knowledge base", knowledge_base)
-        self.assertIn("pending notes with explicit approval", knowledge_base)
+        self.assertIn("notes published as active on write", knowledge_base)
         self.assertIn("onboarding into an unfamiliar repository", explorer)
         self.assertIn("project CLAUDE.md proposal", explorer)
         self.assertIn("handoff for the knowledge-base agent", explorer)

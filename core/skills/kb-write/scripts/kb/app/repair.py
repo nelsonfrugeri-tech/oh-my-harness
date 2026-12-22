@@ -1,20 +1,21 @@
 import re
 from dataclasses import replace
 
-from kb.app import pending
+from kb.app import journal
 from kb.app.catalog import published
 from kb.app.context import Context
 from kb.note.graph import derive_children, mirror_related
-from kb.note.index_page import IndexEntry, render_index
+from kb.note.index_page import IndexEntry, render_index, render_root_index
 from kb.note.model import Note
 from kb.app.repair_queue import resume_repairs, save_repairs
 
 
 def repair(context: Context, source: Note, descriptions: tuple[tuple[str, str], ...], *,
            publishing: bool = False) -> None:
-    unfinished = pending.other_publication(context.store, source.path.relative_path if publishing else None)
+    own = source.path.relative_path if publishing else None
+    unfinished = [path for path in journal.unfinished(context.store) if path != own]
     if unfinished:
-        raise RuntimeError(f'Resume unfinished approval before repairing links: {unfinished}')
+        raise RuntimeError(f'Finish the interrupted publication first (kb sync): {unfinished[0]}')
     resume_repairs(context)
     notes = published(context.store)
     changes = []
@@ -49,6 +50,28 @@ def _indexes(context: Context, source: Note, descriptions: dict[str, str]) -> No
         scopes[(domain,)] = descriptions[domain_path]
     context.store.write_text(scope + '/index.md', render_index(tuple(
         IndexEntry(path, description) for path, description in scopes.items())))
+    write_root_index(context)
+
+
+ROOT_DESCRIPTIONS = {
+    'work': 'Conhecimento profissional: domínios de trabalho, projetos e carreira.',
+    'person': 'Conhecimento pessoal: domínios da vida fora do trabalho.',
+    'backup': 'Modelo antigo de notas, somente leitura; leia backup/INSTRUCTION.md antes de abrir.',
+}
+UNDESCRIBED = 'Diretório raiz sem descrição registrada.'
+
+
+def write_root_index(context: Context) -> None:
+    """List every visible top-level directory, keeping the root preamble and known descriptions."""
+    existing = _existing(context, 'index.md')
+    preamble = ''
+    if context.store.exists('index.md'):
+        preamble = re.sub(r'^[ \t]*- \[[^\]]+\]\([^)]+\) — .+$\n?', '',
+                          context.store.read_text('index.md'), flags=re.MULTILINE)
+    roots = [path for path in context.store.directories() if '/' not in path and not path.startswith('.')]
+    entries = tuple(IndexEntry((name,), existing.get((name,), ROOT_DESCRIPTIONS.get(name, UNDESCRIBED)))
+                    for name in roots)
+    context.store.write_text('index.md', render_root_index(preamble, entries))
 
 
 def _existing(context: Context, path: str) -> dict[tuple[str, ...], str]:

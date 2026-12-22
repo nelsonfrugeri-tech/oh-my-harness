@@ -90,12 +90,14 @@ checkable property, probabilistic when quality needs a judge or a sample.
   Use `<scope>/<domain>/plans/<feature>/<feature>.md`, `type: decision`, tags identifying the plan,
   and the schema's required decision sections. Preserve the approved plan verbatim inside a fenced
   Markdown block in the appropriate section; supply the surrounding schema sections meaningfully.
-- Persist through kb-write pending review. The principal shows the full note or diff and asks for
-  explicit approval; approval of a plan supplies its path, not permission to publish unseen changes.
+- Persist through `kb write`, which publishes the revision as active. The explicit plan approval
+  precedes it, so the principal asks nothing more; it shows the link to the published note. A
+  correction is a new revision, never an edit of history.
 - Create revisions only at milestones: plan approved, deviation accepted, or key result changed.
   An update keeps id and created_at, increments version, and freezes the prior version in .history/
-  with superseded_reason only when the pending revision is approved.
+  with superseded_reason when the new revision is published.
 - Readers ask knowledge-base for the latest active approved plan, read its fenced content exactly,
-  and cite the revision in dependent artifacts. Pending changes are not the implementation contract.
+  and cite the revision in dependent artifacts. A revision whose index work is still queued is
+  active on disk and remains the contract.
 - Progress, conformance, review rounds, and final results live in the PR, terminal, and repository,
   never as derivative session JSON in the knowledge bundle.

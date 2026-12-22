@@ -103,7 +103,7 @@ class QdrantIntegrationTests(unittest.TestCase):
         self.assertEqual(1, len(self.index.search(self.vector, {})))
         self.assertEqual(2, len(self.index.search(self.vector, {}, include_history=True)))
         self.assertEqual(2, len(self.index.search(self.vector, {}, include_legacy=True)))
-        for status in (Status.PENDING, Status.DEPRECATED):
+        for status in (Status.SUPERSEDED,):
             with self.assertRaises(ValueError):
                 self.index.upsert(replace(note, frontmatter=replace(note.frontmatter, status=status)), self.vector)
 

@@ -12,7 +12,7 @@ title: "<10–70 caracteres>"
 description: "<120–300 caracteres em pt-BR>"
 summary: "<600–1500 caracteres em pt-BR>"
 tags: ["<kebab-case>"]
-status: pending
+status: active
 version: 1
 created_at: "<RFC 3339 UTC>"
 updated_at: "<RFC 3339 UTC>"
@@ -39,7 +39,8 @@ Entities, Dates and Figures are required when the corresponding declarations or 
 Timeline rows require RFC 3339 timestamps and nonempty evidence; Dates and Figures also use
 RFC 3339 timestamps. Currency units use ISO 4217. Entity types are the 13 frontmatter keys.
 
-New notes start pending. Only approval publishes them. A domain identity note is a reference at
+`kb write` publishes a valid note as active at once; an update freezes the previous version as
+superseded in `.history/`. A domain identity note is a reference at
 `<scope>/<domain>/identity/identity.md`; a code project also supplies `repository_path`,
 `remote_url` and `default_branch` (`remote_url: null` when unavailable or redacted). Frozen versions add `superseded_at` and
 `superseded_reason` (30–500 characters), and use status superseded. Neither set of fields belongs

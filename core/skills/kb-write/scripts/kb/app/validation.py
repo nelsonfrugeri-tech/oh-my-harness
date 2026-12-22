@@ -11,7 +11,10 @@ from kb.note.validation import ValidationContext, validate
 
 
 def validate_candidate(note: Note, context: Context, *, transcript: str | None,
-                       previous: Note | None, approved_degraded: bool) -> tuple[str, ...]:
+                       previous: Note | None, approved_degraded: bool,
+                       transcript_checked: bool = False) -> tuple[str, ...]:
+    """Blocking gates. ``transcript_checked`` marks a legacy proposal whose transcript gate already
+    ran when it was written; every other gate runs again."""
     report = validate(note, ValidationContext(context.machine_id, published(context.store)))
     errors = [f'{issue.field}: {issue.message}' for issue in report.issues]
     if find_secrets(str(asdict(note.frontmatter)) + '\n' + note.body):
@@ -21,11 +24,12 @@ def validate_candidate(note: Note, context: Context, *, transcript: str | None,
     inherited_tables = parse_tables({s.heading: s.text for s in previous.sections}) if previous else None
     proof = prove(asdict(note.frontmatter.entities), note.body, transcript,
                   inherited, tables=tables, inherited_tables=inherited_tables)
+    skip_transcript = transcript is None and (approved_degraded or transcript_checked)
     for issue in proof.issues:
-        if transcript is None and approved_degraded and 'transcript' in str(issue).lower():
+        if skip_transcript and 'transcript' in str(issue).lower():
             continue
         errors.append(str(issue))
-    if transcript is None:
+    if transcript is None and not transcript_checked:
         if not approved_degraded:
             errors.append('Transcript unavailable; explicit --approved-degraded is required')
         sources = next((s.text for s in note.sections if s.heading == 'Sources'), '')

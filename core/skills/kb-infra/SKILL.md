@@ -5,7 +5,7 @@ description: "Internal workflow owned by the knowledge-base agent for Qdrant, BA
 
 # KB Infra
 
-Approved Markdown notes are source of truth; raw transcripts stay in their harness. Qdrant and embeddings are derived. Keep the
+Active Markdown notes are source of truth; raw transcripts stay in their harness. Qdrant and embeddings are derived. Keep the
 bundle outside repositories and runtime outside the bundle. Resolve roots from the adapter; never
 hardcode personal paths. Use this skill's [docker-compose.yml](docker-compose.yml).
 
@@ -84,10 +84,11 @@ Verify independently: owned container running; Qdrant health; collection knowled
 dense/sparse vectors; dense size/cosine distance; payload indexes; and a valid short embedding.
 Configured never proves healthy. Container presence never proves Qdrant health.
 
-One collection indexes approved notes and frozen versions; it creates no new episodic points.
+One collection indexes active notes and frozen versions; it creates no new episodic points.
 Embedding text is `title + description + summary`; point ID is uuid5 of the fixed namespace and
-`f"{id}:{version}"`. Current and frozen versions have distinct stable IDs. Pending never enters
-Qdrant. On approval, upsert current and set the old point status/path to superseded/.history/.
+`f"{id}:{version}"`. Current and frozen versions have distinct stable IDs. Legacy pending proposals never enter
+Qdrant. On publication, upsert current and set the old point status/path to superseded/.history/;
+both operations are queued on disk and applied by `write` or `kb sync`.
 
 Create keyword indexes for `kind`, `scope`, `domain`, `entity_path`, `type`, `status`, `legacy`,
 `tags`, all thirteen `entities.<kind>` keys, `path_prefixes`, and `url_hosts` with
@@ -104,7 +105,7 @@ Derive scope/domain/entity_path from the validated note path; derive path_prefix
 from declared safe paths/URLs. Dates and Figures are structured from validated tables; never invent
 a timezone or midnight. Live upsert and full reindex use this same mapping. Every dense and sparse
 prefetch and the final RRF query exclude superseded and legacy by default. History and legacy flags
-relax only their own exclusion. Never make pending searchable as an outage fallback.
+relax only their own exclusion. Never make legacy pending proposals searchable as an outage fallback.
 
 Reconcile from disk with the CLI: validate active notes, frozen history, and links; repair derived
 indexes without modifying source evidence. Do not delete a point merely because its old path moved:
@@ -122,5 +123,6 @@ completed and remaining points. Preserve historical payloads rather than manufac
 Legacy reads begin with backup/INSTRUCTION.md. Never treat backup sources as stale garbage.
 
 Normal teardown stops only owned compose resources and preserves data. Volume/cache deletion is
-destructive and requires confirmation. Never delete the knowledge bundle. Without Qdrant, write can save provenance-valid pending notes and disk navigation continues.
-Approval requires the index and embedder; publication remains pending until they are available.
+destructive and requires confirmation. Never delete the knowledge bundle. Without Qdrant or the embedder, `write` still publishes
+provenance-valid notes as active on disk and queues their index work (exit 4, `indexed: false`); disk navigation continues. After Qdrant is
+healthy again, run `kb sync` to drain the queue; `kb check` reports the remaining `index_queue`.

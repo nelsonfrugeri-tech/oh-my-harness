@@ -83,7 +83,7 @@ def validate_metadata(note: Note, context: ValidationContext) -> tuple[Validatio
     if not isinstance(fm.type, NoteType):
         issues.append(ValidationIssue('type', 'must be decision, event, procedure, reference or conversation'))
     if not isinstance(fm.status, Status):
-        issues.append(ValidationIssue('status', 'must be pending, active, deprecated or superseded'))
+        issues.append(ValidationIssue('status', 'must be active or superseded'))
     if not _uuid(fm.id, version=4):
         issues.append(ValidationIssue('id', 'must be a canonical UUID v4'))
     if type(fm.version) is not int or fm.version < 1:

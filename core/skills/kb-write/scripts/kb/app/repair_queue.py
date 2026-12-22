@@ -1,9 +1,9 @@
 import json
 from dataclasses import replace
 
+from kb.app import index_sync
 from kb.app.context import Context
 from kb.note.model import Note
-from kb.search.payload import embed_text
 
 QUEUE_PATH = '.repair.json'
 
@@ -21,9 +21,8 @@ def save_repairs(context: Context, notes: tuple[Note, ...]) -> None:
 def resume_repairs(context: Context) -> None:
     if not context.store.exists(QUEUE_PATH):
         return
-    if context.index is None or context.embedder is None:
-        raise RuntimeError('Index and embedder required to resume graph repair')
     entries = json.loads(context.store.read_text(QUEUE_PATH))
+    operations = []
     for entry in entries:
         note = context.store.read(entry['path'])
         if (note.frontmatter.id, note.frontmatter.version) != (entry['id'], entry['version']):
@@ -32,6 +31,7 @@ def resume_repairs(context: Context) -> None:
                           related=tuple(entry['related']), children=tuple(entry['children'])))
         if updated != note:
             context.store.write(updated)
-        # Upsert also restores missing derived points; replay survives failure after disk write.
-        context.index.upsert(updated, context.embedder.embed(embed_text(updated)))
+        # Queued upsert also restores missing derived points; replay survives failure after disk write.
+        operations.append(index_sync.upsert_operation(updated))
+    index_sync.enqueue(context.store, operations)
     context.store.remove(QUEUE_PATH)

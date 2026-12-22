@@ -76,7 +76,7 @@ def main():
                         for ancestor in (target, *target.parents))
     if protected and is_markdown(lexical, canonical):
         deny('Escrita direta de Markdown na knowledge base recusada. Use o agent knowledge-base '
-             'e o CLI kb.py para validar, propor e aprovar a nota.')
+             'e o CLI kb.py para validar e publicar a nota.')
 
 
 try:

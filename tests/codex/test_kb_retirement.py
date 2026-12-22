@@ -24,7 +24,7 @@ class KnowledgeRetirementTest(unittest.TestCase):
         for relative in ['agents/knowledge-base.md', 'harness/codex/agents/knowledge-base.toml']:
             text = (_ROOT / relative).read_text()
             with self.subTest(path=relative):
-                for contract in ['pending', 'explicit user approval', 'frozen history',
+                for contract in ['no pending state', 'no approval step', 'frozen history',
                                  'Raw session history', 'backup/INSTRUCTION.md']:
                     self.assertIn(contract, text)
 

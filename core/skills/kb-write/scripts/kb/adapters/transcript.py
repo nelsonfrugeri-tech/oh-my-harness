@@ -19,7 +19,7 @@ def _adapter(path: str) -> ClaudeTranscriptSource:
     records = read_records(path)
     if is_kiro(records):
         return KiroTranscriptSource()
-    codex_types = ADMINISTRATIVE | {'response_item', 'event_msg'}
+    codex_types = ADMINISTRATIVE | {'response_item', 'event_msg', 'realtime_item'}
     if any(record.get('type') in codex_types for record in records):
         return CodexTranscriptSource()
     return ClaudeTranscriptSource()

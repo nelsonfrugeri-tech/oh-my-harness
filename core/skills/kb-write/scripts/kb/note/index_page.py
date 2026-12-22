@@ -20,3 +20,9 @@ def render_index(entries: tuple[IndexEntry, ...]) -> str:
         indent = '  ' * (len(entry.entity_path) - 1)
         lines.append(f'{indent}- [{entry.entity_path[-1]}/]({path}/) — {entry.description}')
     return '\n'.join(lines) + '\n'
+
+
+def render_root_index(preamble: str, entries: tuple[IndexEntry, ...]) -> str:
+    """Keep the root preamble (frontmatter and prose) and list every top-level directory."""
+    body = preamble.rstrip() or '# Index'
+    return body + '\n\n' + render_index(entries).removeprefix('# Index\n\n')

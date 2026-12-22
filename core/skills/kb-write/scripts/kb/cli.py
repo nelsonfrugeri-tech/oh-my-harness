@@ -6,7 +6,7 @@ from enum import Enum
 import sys
 
 from kb.adapters.paths import InvalidConfig, MissingPath
-from kb.arguments import parser
+from kb.arguments import REMOVED, parser
 from kb.dispatch import dispatch
 from kb.runtime import build_context
 
@@ -15,12 +15,21 @@ STORELESS = frozenset({'template', 'harvest'})
 PATH_EXITS = {'MissingPath': 5, 'InvalidPath': 6}
 
 
+MUTATIONS = frozenset({'write', 'repair', 'backup', 'sync', 'migrate-pending'})
+# The note is saved either way; a non-empty index queue needs the operator to run kb sync.
+INDEX_QUEUED = frozenset({'Published', 'Synced', 'Migrated', 'Repaired'})
+
+
 def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] in REMOVED:
+        print(json.dumps({'status': 'Rejected', 'errors': [REMOVED[argv[0]]]}, ensure_ascii=False))
+        return 2
     args = parser().parse_args(argv)
     try:
         context = None if args.command in STORELESS else build_context(args)
         from kb.adapters.locking import BundleLock
-        mutation = args.command in {'write', 'approve', 'move', 'reject', 'repair', 'backup'}
+        mutation = args.command in MUTATIONS
         with BundleLock(context.store.root) if mutation else nullcontext():
             result = dispatch(args, context)
     except (MissingPath, InvalidConfig) as error:
@@ -38,8 +47,8 @@ def main(argv=None) -> int:
     payload = _payload(result)
     print(json.dumps(payload, ensure_ascii=False, default=_serialize))
     status = payload.get('status') if isinstance(payload, dict) else None
-    if status == 'Pending':
-        return 3
+    if status in INDEX_QUEUED and payload.get('index_queue'):
+        return 4
     if status in PATH_EXITS:
         return PATH_EXITS[status]
     if status in {'Degraded', 'LegacyPending', 'Unavailable', 'Blocked'}:

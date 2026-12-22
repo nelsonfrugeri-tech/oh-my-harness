@@ -59,6 +59,10 @@ class QdrantIndex(SearchIndexPort):
     def set_payload(self, point_id: str, fields: dict[str, object]) -> None:
         _retry(lambda: self.client.set_payload(self.collection, fields, [point_id], wait=True))
 
+    def has_point(self, point_id: str) -> bool:
+        return bool(_retry(lambda: self.client.retrieve(self.collection, [point_id],
+                                                        with_payload=False, with_vectors=False)))
+
     def search(self, vector: object, filters: dict[str, object], *,
                include_history: bool = False, include_legacy: bool = False) -> tuple[SearchHit, ...]:
         embedding = _embedding(vector)

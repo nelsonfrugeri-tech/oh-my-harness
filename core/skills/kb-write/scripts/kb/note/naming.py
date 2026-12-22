@@ -2,7 +2,7 @@ from enum import StrEnum
 import re
 
 RESERVED_FILES = frozenset(('index.md', 'INSTRUCTION.md'))
-EXCLUDED_DIRS = frozenset(('.history', '.pending', 'backup', '.obsidian', '.trash'))
+EXCLUDED_DIRS = frozenset(('.history', '.pending', '.publishing', 'backup', '.obsidian', '.trash'))
 NAME_PATTERN = re.compile(r'[a-z][a-z0-9]*(?:-[a-z0-9]+){0,2}')
 
 

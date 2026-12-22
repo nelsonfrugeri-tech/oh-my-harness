@@ -368,7 +368,7 @@ twelfth, harness-specific installation agent. The roles form three tiers plus an
 | Engineering | `tech-pm` | Product discovery, observable acceptance criteria, prioritization, roadmaps, and PRDs |
 | Policy | `evidence-reviewer` | Independent read-only audit of claims, metrics, decisions, and validation evidence |
 | Harness | `claude-code` / `codex` | Install and synchronize the active harness adapter |
-| Tool | `knowledge-base` | Operate persistent knowledge, retrieval, approved versions, and project identity |
+| Tool | `knowledge-base` | Operate persistent knowledge, retrieval, versioned notes, and project identity |
 | Tool | `site` | Produce cited visual reports outside the analyzed repository and optionally expose them |
 | Tool | `explorer` | Onboard into unfamiliar repositories with a site report, a CLAUDE.md proposal, and a knowledge handoff |
 
@@ -441,7 +441,7 @@ per-requirement evidence. A local test passing does not claim that a model behav
 ## Knowledge base
 
 The knowledge base lives outside product repositories. The knowledge-base agent uses the Python
-CLI shipped with kb-write to validate notes, stage review, publish approved versions, and maintain
+CLI shipped with kb-write to validate notes, publish them as active, supersede earlier versions, and maintain
 derived links and indexes. Raw transcripts stay in their harness; there is no second session store.
 
 ```text
@@ -453,8 +453,7 @@ $OMH_KB_ROOT/
       identity/identity.md
       <entity>/
         <name>/
-          <name>.md               # pending new note or approved current note
-          .pending/<name>.md      # proposed update
+          <name>.md               # active current note
           .history/<date>--v1--<name>.md
   backup/
     INSTRUCTION.md               # read first, only on explicit legacy request
@@ -466,15 +465,18 @@ $OMH_KB_RUNTIME/
   venv/
 ```
 
-Paths follow scope → domain → entity → name and are approved by the user. Project identity is a
+Paths follow scope → domain → entity → name and come from the observed context. Project identity is a
 reference note. The schema validates metadata, Portuguese prose, declared entities, and transcript
 proof. A canonical-domain collision blocks writing rather than creating another project identity.
 
 Key properties:
 
 - **Markdown is authoritative.** Qdrant is a rebuildable local index, not the knowledge source.
-- **Publication requires review.** Pending content is shown by the principal session; explicit
-  approval publishes it. Updates freeze earlier versions in `.history/` with a reason.
+- **Writing publishes.** `kb write` validates (schema, secret scan, entity proof, update reason) and
+  publishes the note as active; there is no pending state or approval step. Updates freeze the
+  earlier version as superseded in `.history/` with a reason, and a wrong note is fixed by writing a
+  new version. Without Qdrant the note is still saved and its indexing is queued; `kb sync` finishes
+  it, and `kb migrate-pending` publishes proposals left by the old lifecycle.
 - **Retrieval starts with index pages and exact identity.** Entities, paths, repository URLs,
   and temporal fields are resolved before hybrid dense+sparse search.
 - **Search degrades truthfully.** Without Qdrant, retrieval falls back to structured disk
