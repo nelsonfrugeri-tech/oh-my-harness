@@ -11,7 +11,7 @@ work—even when you change AI coding assistants, machines, or providers.
 [![Harness](https://img.shields.io/badge/harness-Claude%20Code-8A63D2?style=flat-square)](https://claude.com/claude-code)
 [![Harness](https://img.shields.io/badge/harness-Codex-111111?style=flat-square)](https://openai.com/codex/)
 [![Agents](https://img.shields.io/badge/agents-12-2496ED?style=flat-square)](#agents)
-[![Skills](https://img.shields.io/badge/skills-29-DC5F00?style=flat-square)](#skills)
+[![Skills](https://img.shields.io/badge/skills-30-DC5F00?style=flat-square)](#skills)
 
 </div>
 
@@ -391,10 +391,11 @@ live under `harness/codex/agents/`.
 
 ### Skills
 
-The package contains 29 skills: 27 shared skills and one adapter skill for each harness. The catalog
+The Claude Code and Codex plugins package 30 skills, including 28 shared skills and one adapter
+skill for each plugin. Kiro links the shared skills and its own adapter skill. The catalog
 below is intentionally complete and is checked against both plugin manifests.
 
-**Reasoning and presentation:** `evidence` · `didactic-visual`
+**Reasoning and presentation:** `evidence` · `didactic-visual` · `explainability`
 
 **Software delivery:** `implement` · `design` · `test` · `review` · `research` · `manage` · `environment` · `ci-cd` · `operate`
 
@@ -566,8 +567,7 @@ authentication, reachability, or health.
 
 ## Project status
 
-The project is distributed from this Git repository. The current implementation supports Claude
-Code and Codex; it is not yet a general-purpose harness framework.
+The project is distributed from this Git repository with adapters for Claude Code, Codex, and Kiro CLI.
 
 Only behavior represented in the repository and bounded above is part of the current product.
 Future work remains outside this README until it becomes installable and verifiable.
