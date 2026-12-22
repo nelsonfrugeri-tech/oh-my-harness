@@ -34,15 +34,15 @@ oh-my-harness makes that operating system a versioned project:
 - **Shared intent lives once.** Engineering methods, behavioral policies, eval cases, and role
   contracts have one source of truth.
 - **Harness-native adapters preserve fidelity.** Claude Code uses its native Markdown agents and
-  plugin; Codex uses native TOML agents and its own installer. Portability does not mean
-  flattening every harness into the lowest common denominator.
+  plugin. Codex uses native TOML agents, and Kiro CLI uses JSON agents and steering files.
+  Harness features remain available through their native formats.
 - **Tools are replaceable.** Agents ask for capabilities such as `code-host`, `ci`,
   `code-graph`, or `session-memory`; each machine maps those capabilities to its installed
   providers.
 - **Knowledge outlives sessions and assistants.** Curated knowledge is stored outside product
   repositories in a readable, syncable bundle with provenance. Its vector index is derived state.
 - **Behavior has a shared contract.** The same evidence discipline and progressive-disclosure
-  response policy are designed for both supported harnesses; runtime equivalence remains something
+  response policy are designed for the supported harnesses; runtime equivalence remains something
   to evaluate, not assume.
 
 The result is leverage: improve a shared capability once, adapt only what is harness-specific, and
@@ -66,6 +66,7 @@ carry your way of working to the next assistant instead of starting over.
 | --- | --- |
 | Install on Claude Code | [Claude Code quick start](#claude-code) |
 | Install on Codex | [Codex quick start](#codex) |
+| Install on Kiro CLI | [Kiro CLI quick start](#kiro-cli) |
 | Understand what remains portable | [Architecture](#architecture) |
 | Present the architecture | [Editable diagrams and 4K exports](architecture/presentation/README.md) |
 | Inspect the packaged capabilities | [Agents and skills](#whats-inside) |
@@ -220,9 +221,8 @@ preserving proper names, established technical terms, and jargon in their origin
 
 ## Supported harnesses
 
-Claude Code and Codex are first-class today. The shared source is designed to admit more adapters,
-but a harness is not supported until its native representation, installer path, and contract tests
-exist.
+Claude Code and Codex ship native plugins. Kiro CLI uses a separate
+[adapter installer and runbook](harness/kiro/skills/kiro/SKILL.md).
 
 | Surface | Claude Code | Codex |
 | --- | --- | --- |
@@ -285,6 +285,17 @@ The installer preserves unrelated user configuration and refuses ownership confl
 test suite proves the exercised filesystem states, not every possible local configuration.
 
 For a new machine, [`INSTRUCTIONS.md`](INSTRUCTIONS.md) is the bootstrap entrypoint.
+
+### Kiro CLI
+
+From a clone, follow the [Kiro runbook](harness/kiro/skills/kiro/SKILL.md).
+The installer manages agents, steering, skills, and hooks under `~/.kiro`. The existing
+permissions are preserved unless you explicitly request the optional profile described in the runbook.
+
+```bash
+python3 installers/kiro/install.py --skip-integrations
+python3 installers/kiro/install.py --check
+```
 
 ### Updating the harness plugins
 

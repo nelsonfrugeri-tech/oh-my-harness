@@ -8,8 +8,16 @@ description: "Install, synchronize, verify, or diagnose oh-my-harness in global 
 Repository content is source of truth; everything under `~/.kiro` that the installer writes is
 derived and recorded in `~/.kiro/omh/manifest.json`. Run `installers/kiro/install.py` and
 validate with `install.py --check`. Never overwrite unowned files: the installer stops with the
-exact conflict. Backups go to `~/.kiro/omh/backup-<timestamp>/` and never grant replacement
-authority by themselves.
+exact conflict. The installer uses the manifest to verify ownership and detect modified files or
+links. Move conflicting files from a manual installation to a backup outside the managed paths
+before reinstalling. The installer backs up replacements of managed files under
+`~/.kiro/omh/backup-<timestamp>-*/`.
+
+When `--kiro-home` points outside the default `~/.kiro`, installation writes the selected
+directory and skips global Kiro CLI settings and MCP registration. With an alternate home,
+`--check` verifies files, links, and local prerequisites. Run native Kiro validation in its
+active global profile. With the default destination, a conflicting `KIRO_HOME` stops
+installation and verification before the CLI can use a different profile.
 
 ## Native representation
 
@@ -20,14 +28,22 @@ authority by themselves.
 | Agents | `~/.kiro/agents/<role>.json`, rendered from `core/agents/routing.json` roles plus `harness/kiro/agents.spec.json` overlays | rendered by the installer |
 | Machine overlays | `~/.kiro/omh/local/<role>.md`, added as a `file://` resource when present; never in the repository | machine-local |
 | Hooks | `~/.kiro/hooks/oh-my-harness.json` calling `~/.kiro/omh/hooks/kiro-hook.sh <hook>` | `harness/kiro/hooks/` + `installers/kiro/kiro-hook.sh` + `core/hooks/` |
-| Permissions | `~/.kiro/settings/permissions.yaml` by-pass profile | `harness/kiro/permissions.yaml` |
+| Permissions | `~/.kiro/settings/permissions.yaml` by-pass profile, via `--install-permission-profile` | `harness/kiro/permissions.yaml` |
 | Default agent | `chat.defaultAgent = harness` (removes `delete_file`) | installer |
 | Tool providers | `harness/kiro/capabilities.json` | adapter contract |
 
 ## By-pass permission profile
 
-`capability: all` allows everything; `ask` rules cover shell deletion and reading secrets by
-tool or shell; precedence is deny > ask > allow in every scope. `delete_file` shares `fs_write`
+The default install preserves the existing permission configuration. Pass
+`--install-permission-profile` to explicitly install or check the profile below. The installer
+refuses to replace an unowned or modified permission file. In the active global home it also
+requires the `harness` default agent before replacing the policy and preserves an explicitly
+selected different agent. When staging in an alternate home, configure the default agent
+before activating that profile.
+
+`capability: all` allows tool capabilities and excludes `sandbox_network`. Kiro's built-in
+protected-path rules still apply. The profile's `ask` rules cover shell deletion and reading
+secrets by tool or shell, with precedence deny > ask > allow in every scope. `delete_file` shares `fs_write`
 with edits, so every managed agent excludes it and deletion goes through `rm`, which asks. The
 default agent must be `harness` (or another agent without `delete_file`): `kiro_default` still has
 it. A `subagent` deny rule enforces that the session modes never run as subagents.

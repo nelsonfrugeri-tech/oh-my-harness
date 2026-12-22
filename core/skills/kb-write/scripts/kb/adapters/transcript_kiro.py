@@ -43,19 +43,19 @@ class KiroTranscriptSource(ClaudeTranscriptSource):
         content = list(main)
         if source.name == 'messages.jsonl':
             root = source.parent
-            for file in _artifacts(root / 'sub-executions'):
+            for file in _artifacts(root, 'sub-executions'):
                 if file.suffix == '.jsonl':
                     content.extend(_content(_read(file)))
-            for file in _artifacts(root / 'tool-outputs'):
+            for file in _artifacts(root, 'tool-outputs'):
                 if file.suffix.lower() not in BINARY:
                     content.append(_text(file))
         return tuple(content)
 
 
-def _artifacts(directory: Path) -> list[Path]:
-    if not directory.is_dir():
+def _artifacts(root: Path, name: str) -> list[Path]:
+    directory = root / name
+    if directory.is_symlink() or not directory.is_dir():
         return []
-    root = directory.resolve()
     return sorted(item for item in directory.rglob('*') if item.is_file()
                   and not item.is_symlink() and item.resolve().is_relative_to(root))
 

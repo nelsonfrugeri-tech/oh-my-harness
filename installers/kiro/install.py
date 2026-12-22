@@ -1,8 +1,8 @@
 """Instala oh-my-harness no estado global do Kiro CLI (~/.kiro).
 
 Fonte de verdade: o repositório (core/) e o adapter Kiro (harness/kiro/). O estado instalado é
-derivado e registrado em ~/.kiro/omh/manifest.json; o instalador só altera o que registrou ou
-o que reconhece como instalação legada do próprio oh-my-harness, sempre com backup.
+derivado e registrado em ~/.kiro/omh/manifest.json. O instalador recusa substituir
+arquivos ou links sem comprovação de ownership pelo manifesto.
 """
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -46,8 +48,16 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def significant(text: str) -> list[str]:
-    return [line.rstrip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+def write_atomic(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
+        temporary = Path(tmp.name)
+        try:
+            tmp.write(content)
+            tmp.close()
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------- rendering
@@ -129,11 +139,15 @@ class Renderer:
 
 
 class Installer:
-    def __init__(self, source: Path, adapter: Path, home: Path, integrations: bool) -> None:
+    def __init__(self, source: Path, adapter: Path, home: Path, integrations: bool,
+                 install_permission_profile: bool = False) -> None:
         self.source, self.adapter, self.home = source, adapter, home
         self.omh = home / "omh"
         self.manifest_path = self.omh / "manifest.json"
         self.integrations = integrations
+        self.install_permission_profile = install_permission_profile
+        self.permission_profile = self.home / "settings/permissions.yaml"
+        self.global_scope = home == (Path.home() / ".kiro").resolve()
         self.renderer = Renderer(source, adapter)
         self.backup: Path | None = None
         self.log: list[str] = []
@@ -153,9 +167,14 @@ class Installer:
         for agent in sorted((self.adapter / "agents").glob("*.json")):
             files[self.home / "agents" / agent.name] = agent.read_text(encoding="utf-8")
         files[self.home / "steering/oh-my-harness.md"] = (self.adapter / "steering/oh-my-harness.md").read_text(encoding="utf-8")
-        hooks = (self.adapter / "hooks/oh-my-harness.json").read_text(encoding="utf-8")
-        files[self.home / "hooks/oh-my-harness.json"] = hooks.replace("{{hooks_dir}}", str(self.omh / "hooks"))
-        files[self.home / "settings/permissions.yaml"] = (self.adapter / "permissions.yaml").read_text(encoding="utf-8")
+        hooks = json.loads((self.adapter / "hooks/oh-my-harness.json").read_text(encoding="utf-8"))
+        wrapper = shlex.quote(str(self.omh / "hooks/kiro-hook.sh"))
+        for hook in hooks["hooks"]:
+            action = hook["action"]
+            action["command"] = action["command"].replace("{{hooks_dir}}/kiro-hook.sh", wrapper)
+        files[self.home / "hooks/oh-my-harness.json"] = json.dumps(hooks, indent=2, ensure_ascii=False) + "\n"
+        if self.install_permission_profile:
+            files[self.permission_profile] = (self.adapter / "permissions.yaml").read_text(encoding="utf-8")
         skills = sorted(p.parent for p in (*self.source.glob("core/skills/*/SKILL.md"), *self.adapter.glob("skills/*/SKILL.md")))
         # Vendor skills already cloned stay linked; --skip-integrations only skips fetching them.
         for name, spec in INTEGRATIONS["skills"].items():
@@ -171,6 +190,9 @@ class Installer:
     # ------------------------------------------------------------ manifest
 
     def load_manifest(self) -> dict:
+        self.require_local_path(self.manifest_path)
+        if self.manifest_path.is_symlink():
+            raise InstallConflict(f"recusando manifesto por link: {self.manifest_path}")
         if not self.manifest_path.exists():
             return {"version": MANIFEST_VERSION, "files": {}, "links": {}}
         data = json.loads(self.manifest_path.read_text(encoding="utf-8"))
@@ -178,75 +200,43 @@ class Installer:
             raise InstallConflict(f"manifesto inválido: {self.manifest_path}")
         return data
 
-    # ------------------------------------------------------------ legacy adoption
-
-    def legacy(self) -> dict[Path, str]:
-        """Paths of the earlier manual oh-my-harness setup on Kiro, with the reason they are ours."""
-        found: dict[Path, str] = {}
-        steering = self.home / "steering/config-kiro.md"
-        claude = self.source / "harness/claude/CLAUDE.md"
-        if steering.is_file() and claude.is_file() and steering.read_bytes() == claude.read_bytes():
-            found[steering] = "cópia idêntica de harness/claude/CLAUDE.md (substituída por steering/oh-my-harness.md)"
-        hooks = self.home / "hooks/omh-knowledge-base.json"
-        if hooks.is_file() and "oh-my-harness" in hooks.read_text(encoding="utf-8"):
-            found[hooks] = "hooks omh legados (substituídos por hooks/oh-my-harness.json)"
-        guard = self.omh / "hooks/kb-write-guard-kiro.sh"
-        if guard.is_file() and not guard.is_symlink():
-            found[guard] = "wrapper legado (substituído por kiro-hook.sh)"
-        old_skills = self.omh / "skills"
-        if old_skills.is_dir() and all(p.is_symlink() and str(p.readlink()).startswith(str(self.source / "core/skills"))
-                                       for p in old_skills.iterdir()):
-            found[old_skills] = "links legados de skills (substituídos por ~/.kiro/skills/<nome>)"
-        kb = self.home / "agents/knowledge-base.json"
-        if kb.is_file():
-            data = json.loads(kb.read_text(encoding="utf-8"))
-            if any("oh-my-harness" in str(r) for r in data.get("resources", [])):
-                found[kb] = "agent knowledge-base legado (substituído pelo render nativo)"
-                prompt = self.home / "agents/prompts/knowledge-base.md"
-                if prompt.is_file():
-                    found[prompt] = "prompt legado do knowledge-base (o binding da máquina vai para omh/local/)"
-        perms = self.home / "settings/permissions.yaml"
-        desired = significant((self.adapter / "permissions.yaml").read_text(encoding="utf-8"))
-        if perms.is_file():
-            current = significant(perms.read_text(encoding="utf-8"))
-            if current != desired and current == desired[: len(current)]:
-                found[perms] = "perfil by-pass do omh sem a regra de session modes"
-        return found
-
     def move_to_backup(self, path: Path, reason: str) -> None:
         if self.backup is None:
-            self.backup = self.omh / f"backup-{time.strftime('%Y%m%d-%H%M%S')}"
+            self.omh.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            self.backup = Path(tempfile.mkdtemp(prefix=f"backup-{stamp}-", dir=self.omh))
         target = self.backup / path.relative_to(self.home)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(path), str(target))
-        self.log.append(f"adotado: {path} -> {target} ({reason})")
+        self.log.append(f"backup: {path} -> {target} ({reason})")
 
     # ------------------------------------------------------------ apply
 
     def install(self) -> list[str]:
-        if self.integrations:
-            self.install_vendor()
-        files, links = self.desired()
+        self.require_matching_global_home()
         manifest = self.load_manifest()
-        legacy = self.legacy()
-        self.preflight(files, links, manifest, legacy)
-        for path, reason in legacy.items():
-            if path.exists() or path.is_symlink():
-                self.move_to_backup(path, reason)
-        prompts = self.home / "agents/prompts"
-        if prompts.is_dir() and not any(prompts.iterdir()):
-            prompts.rmdir()
+        retained_files = {}
+        if not self.install_permission_profile:
+            path = str(self.permission_profile)
+            if path in manifest["files"]:
+                retained_files[path] = manifest["files"].pop(path)
+        files, links = self.desired()
+        self.preflight(files, links, manifest)
+        if self.global_scope and self.install_permission_profile:
+            self.require_compatible_default(self.configured_default_agent(require_known=True))
+        if self.integrations:
+            for name in INTEGRATIONS["skills"]:
+                git_dir = self.omh / "vendor" / name / ".git"
+                self.require_local_path(git_dir)
+                if git_dir.is_symlink():
+                    raise InstallConflict(f"recusando configuração Git por link: {git_dir}")
+            self.install_vendor()
+            files, links = self.desired()
+            self.preflight(files, links, manifest)
         self.remove_stale(files, links, manifest)
         for path, content in files.items():
-            if path.is_file() and path.read_text(encoding="utf-8") == content:
-                continue
-            if path.exists():
-                self.move_to_backup(path, "substituído por versão gerenciada")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(path.name + ".omh-tmp")
-            tmp.write_text(content, encoding="utf-8")
-            os.replace(tmp, path)
-            self.log.append(f"escrito: {path}")
+            if path != self.permission_profile:
+                self.install_file(path, content)
         for path, target in links.items():
             if path.is_symlink() and path.readlink() == target:
                 continue
@@ -255,33 +245,64 @@ class Installer:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.symlink_to(target)
             self.log.append(f"link: {path} -> {target}")
-        os.chmod(HOOK_WRAPPER, 0o755)
-        self.write_manifest(files, links)
-        if self.integrations:
-            self.install_mcp()
-        self.set_default_agent()
+        if self.install_permission_profile:
+            if self.global_scope:
+                self.set_default_agent(require_harness=True)
+            self.install_file(self.permission_profile, files[self.permission_profile])
+        self.write_manifest(files, links, retained_files)
+        if self.global_scope:
+            if self.integrations:
+                self.install_mcp()
+            if not self.install_permission_profile:
+                self.set_default_agent()
+        else:
+            self.log.append("home alternativo: MCP global e chat.defaultAgent preservados")
         return self.log
 
-    def preflight(self, files, links, manifest, legacy) -> None:
-        for path, content in files.items():
-            if path in legacy or not path.exists():
-                continue
-            if path.is_symlink() or not path.is_file():
+    def install_file(self, path: Path, content: str) -> None:
+        if path.is_file() and path.read_text(encoding="utf-8") == content:
+            return
+        if path.exists():
+            self.move_to_backup(path, "substituído por versão gerenciada")
+        write_atomic(path, content)
+        self.log.append(f"escrito: {path}")
+
+    def require_matching_global_home(self) -> None:
+        override = os.environ.get("KIRO_HOME")
+        if self.global_scope and override and Path(override).expanduser().resolve() != self.home:
+            raise InstallConflict("KIRO_HOME aponta para outro perfil; use --kiro-home para prepará-lo")
+
+    def require_local_path(self, path: Path) -> None:
+        if not path.is_relative_to(self.home) or not path.parent.resolve().is_relative_to(self.home):
+            raise InstallConflict(f"recusando path fora do diretório Kiro: {path}")
+
+    def preflight(self, files, links, manifest) -> None:
+        if not HOOK_WRAPPER.is_file() or not os.access(HOOK_WRAPPER, os.X_OK):
+            raise InstallConflict(f"wrapper Kiro sem permissão de execução: {HOOK_WRAPPER}")
+        managed_files = {Path(path): digest for path, digest in manifest["files"].items()}
+        managed_links = {Path(path): target for path, target in manifest["links"].items()}
+        for path in set(files) | set(links) | set(managed_files) | set(managed_links):
+            self.require_local_path(path)
+        for path in set(files) | set(managed_files):
+            if path.is_symlink() or (path.exists() and not path.is_file()):
                 raise InstallConflict(f"recusando substituir path que não é arquivo: {path}")
-            current = path.read_bytes()
-            if current == content.encode("utf-8"):
+            if not path.exists():
                 continue
-            recorded = manifest["files"].get(str(path))
-            if recorded is None:
+            current = path.read_bytes()
+            if path in files and current == files[path].encode("utf-8"):
+                continue
+            if path not in managed_files:
                 raise InstallConflict(f"recusando substituir arquivo sem dono: {path}")
-            if recorded != sha(current):
+            if managed_files[path] != sha(current):
                 raise InstallConflict(f"recusando substituir arquivo gerenciado modificado: {path}")
-        for path, target in links.items():
+        for path in set(links) | set(managed_links):
             if not (path.exists() or path.is_symlink()):
                 continue
-            if path.is_symlink() and (path.readlink() == target or str(path) in manifest["links"]):
-                continue
-            raise InstallConflict(f"recusando substituir path existente: {path}")
+            if path.is_symlink():
+                target = path.readlink()
+                if target == links.get(path) or str(target) == managed_links.get(path):
+                    continue
+            raise InstallConflict(f"recusando substituir link sem dono ou modificado: {path}")
 
     def remove_stale(self, files, links, manifest) -> None:
         for raw, digest in manifest["files"].items():
@@ -296,16 +317,16 @@ class Installer:
                 path.unlink()
                 self.log.append(f"link desatualizado removido: {path}")
 
-    def write_manifest(self, files, links) -> None:
+    def write_manifest(self, files, links, retained_files) -> None:
+        file_hashes = {**retained_files, **{str(p): sha(c.encode("utf-8")) for p, c in files.items()}}
         data = {
             "version": MANIFEST_VERSION,
             "source": str(self.source),
             "adapter": str(self.adapter),
-            "files": {str(p): sha(c.encode("utf-8")) for p, c in sorted(files.items())},
+            "files": dict(sorted(file_hashes.items())),
             "links": {str(p): str(t) for p, t in sorted(links.items())},
         }
-        self.omh.mkdir(parents=True, exist_ok=True)
-        self.manifest_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        write_atomic(self.manifest_path, json.dumps(data, indent=2) + "\n")
         self.log.append(f"manifesto: {self.manifest_path}")
 
     # ------------------------------------------------------------ integrations
@@ -332,25 +353,41 @@ class Installer:
                            check=True, capture_output=True, text=True)
             self.log.append(f"MCP registrado: {name} ({url})")
 
-    def set_default_agent(self) -> None:
+    def configured_default_agent(self, require_known: bool = False) -> str | None:
         current = subprocess.run(["kiro-cli", "settings", "chat.defaultAgent"], capture_output=True, text=True)
         value = setting_value(current.stdout)
+        if current.returncode == 0 and value and "not set" not in value.lower() and "no value" not in value.lower():
+            return value
+        if require_known and current.returncode != 0:
+            if "no value associated with chat.defaultagent" not in current.stderr.lower():
+                raise InstallConflict("não foi possível consultar chat.defaultAgent; perfil de permissões preservado")
+        return None
+
+    @staticmethod
+    def require_compatible_default(value: str | None) -> None:
+        if value and value != DEFAULT_AGENT:
+            raise InstallConflict(f"perfil de permissões exige chat.defaultAgent = {DEFAULT_AGENT}; atual: {value}")
+
+    def set_default_agent(self, require_harness: bool = False) -> None:
+        value = self.configured_default_agent(require_known=require_harness)
+        if require_harness:
+            self.require_compatible_default(value)
         if value == DEFAULT_AGENT:
             self.log.append(f"ok: chat.defaultAgent = {DEFAULT_AGENT}")
-        elif value and current.returncode == 0 and "not set" not in value.lower() and "no value" not in value.lower():
+        elif value:
             self.log.append(f"aviso: chat.defaultAgent = {value}; mantido (o by-pass exige o agent {DEFAULT_AGENT})")
         else:
             # `kiro-cli agent set-default` rejects v3-format agents (and still exits 0), so the
             # documented setting is the only path; read it back instead of trusting the exit code.
             subprocess.run(["kiro-cli", "settings", "chat.defaultAgent", DEFAULT_AGENT], capture_output=True, text=True)
-            check = subprocess.run(["kiro-cli", "settings", "chat.defaultAgent"], capture_output=True, text=True)
-            if setting_value(check.stdout) != DEFAULT_AGENT:
+            if self.configured_default_agent(require_known=require_harness) != DEFAULT_AGENT:
                 raise InstallConflict(f"não foi possível definir chat.defaultAgent = {DEFAULT_AGENT}")
             self.log.append(f"chat.defaultAgent definido: {DEFAULT_AGENT}")
 
     # ------------------------------------------------------------ check
 
     def validate(self) -> list[str]:
+        self.require_matching_global_home()
         files, links = self.desired()
         problems, results = [], []
         for path, content in files.items():
@@ -359,21 +396,29 @@ class Installer:
         for path, target in links.items():
             ok = path.is_symlink() and path.readlink() == target and target.exists()
             (results if ok else problems).append(f"{'ok' if ok else 'link inválido'}: {path}")
+        if self.global_scope:
+            results_for_agents, problems_for_agents = self.validate_global_agents(files)
+            results.extend(results_for_agents)
+            problems.extend(problems_for_agents)
+        else:
+            results.append("home alternativo: validação nativa do Kiro não executada")
+        for tool in ("python3", "jq", "git"):
+            ok = shutil.which(tool) is not None
+            (results if ok else problems).append(f"{'ok' if ok else 'ausente'}: {tool}")
+        if not self.manifest_path.exists():
+            problems.append(f"manifesto ausente: {self.manifest_path}")
+        return results + problems if not problems else ["FALHA"] + problems
+
+    def validate_global_agents(self, files) -> tuple[list[str], list[str]]:
+        results, problems = [], []
         for agent in sorted(p for p in files if p.parent.name == "agents"):
             run = subprocess.run(["kiro-cli", "agent", "validate", "--path", str(agent)], capture_output=True, text=True)
             ok = run.returncode == 0 and "error" not in (run.stdout + run.stderr).lower()
             (results if ok else problems).append(f"{'válido' if ok else 'inválido'}: {agent} {run.stderr.strip()}")
-        for tool in ("python3", "jq", "git"):
-            ok = shutil.which(tool) is not None
-            (results if ok else problems).append(f"{'ok' if ok else 'ausente'}: {tool}")
         default = subprocess.run(["kiro-cli", "settings", "chat.defaultAgent"], capture_output=True, text=True)
         ok = setting_value(default.stdout) == DEFAULT_AGENT
         (results if ok else problems).append(f"{'ok' if ok else 'divergente'}: chat.defaultAgent = {default.stdout.strip() or 'não definido'}")
-        leftover = self.legacy()
-        problems += [f"legado pendente: {p} ({r})" for p, r in leftover.items()]
-        if not self.manifest_path.exists():
-            problems.append(f"manifesto ausente: {self.manifest_path}")
-        return results + problems if not problems else ["FALHA"] + problems
+        return results, problems
 
 
 def main() -> int:
@@ -381,6 +426,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Instala oh-my-harness no estado global do Kiro CLI.")
     parser.add_argument("--check", action="store_true", help="Valida sem alterar arquivos.")
     parser.add_argument("--skip-integrations", action="store_true", help="Não instala skills e MCP externos.")
+    parser.add_argument("--install-permission-profile", action="store_true",
+                        help="Instala ou verifica explicitamente o perfil global permissivo do oh-my-harness.")
     parser.add_argument("--source", type=Path, default=script_root, help="Raiz do repositório oh-my-harness.")
     parser.add_argument("--adapter", type=Path, default=script_root / "harness/kiro", help="Diretório do adapter Kiro.")
     parser.add_argument("--kiro-home", type=Path, default=Path.home() / ".kiro")
@@ -390,7 +437,7 @@ def main() -> int:
         print(f"erro: {source} não é a raiz do oh-my-harness (use --source)", file=sys.stderr)
         return 1
     installer = Installer(source, args.adapter.expanduser().resolve(), args.kiro_home.expanduser().resolve(),
-                          not args.skip_integrations)
+                          not args.skip_integrations, args.install_permission_profile)
     try:
         lines = installer.validate() if args.check else installer.install()
     except (InstallConflict, OSError, ValueError, subprocess.SubprocessError) as error:

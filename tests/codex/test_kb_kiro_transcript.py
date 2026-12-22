@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'core/skills/kb-write/scripts'))
@@ -116,6 +117,18 @@ class KiroTranscriptTests(unittest.TestCase):
         (self.session / 'tool-outputs').mkdir()
         (self.session / 'tool-outputs' / 'link.txt').symlink_to(outside)
         self.assertNotIn('outside', KiroTranscriptSource().load(str(self.path)))
+
+
+    def test_linked_artifact_directories_are_not_traversed(self):
+        self.write([rec('user', content='Olá')])
+        empty_directory = Path(self.tmp.name) / 'empty-artifacts'
+        empty_directory.mkdir()
+        for name in ('sub-executions', 'tool-outputs'):
+            (self.session / name).symlink_to(empty_directory, target_is_directory=True)
+
+        with patch.object(Path, 'rglob') as traverse:
+            self.assertEqual(TranscriptSource().load(str(self.path)), 'Olá')
+            traverse.assert_not_called()
 
 
 if __name__ == '__main__':
