@@ -55,7 +55,10 @@ If required provenance is missing, do not write the note. Match machine_id to th
 Pass the actual parent transcript through `--transcript PATH`; do not assume a subagent transcript
 covers the conversation. Claude fallback is `~/.claude/projects/<cwd-munged>/<session-id>.jsonl`,
 with verified session identity, never newest-file guessing. Harvest includes subagents and external
-tool results. The CLI selects Claude or Codex from observed JSONL records. Codex evidence includes
+tool results. The CLI selects Claude, Codex, or Kiro from observed JSONL records. Kiro
+fallback is `~/.kiro/sessions/<workspace-hash>/<session-id>/messages.jsonl`, located by exact session id;
+its `sub-executions/` and `tool-outputs/` are included, and steering, session context, and
+Reasoning operations are excluded. Codex evidence includes
 user/assistant messages, agent messages, function/custom calls, and their matched outputs. Harness
 instructions, reasoning, encrypted content, compaction, and administrative metadata are excluded.
 Unknown record/content shapes and unmatched or ambiguous tool outputs fail with a safe diagnostic.

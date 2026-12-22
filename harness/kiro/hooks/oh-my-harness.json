@@ -1,0 +1,28 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "omh-kb-pointer",
+      "description": "oh-my-harness: aponta (sem conteúdo) se o projeto atual tem KB",
+      "trigger": "SessionStart",
+      "action": { "type": "command", "command": "{{hooks_dir}}/kiro-hook.sh kb-pointer" },
+      "timeout": 5
+    },
+    {
+      "name": "omh-kb-write-guard",
+      "description": "oh-my-harness: bloqueia escrita direta de Markdown no OMH_KB_ROOT",
+      "trigger": "PreToolUse",
+      "matcher": "^(fs_write|fs_append|str_replace)$",
+      "action": { "type": "command", "command": "{{hooks_dir}}/kiro-hook.sh kb-write-guard" },
+      "timeout": 5
+    },
+    {
+      "name": "omh-quality-gate",
+      "description": "oh-my-harness: quality gate do repositório antes de abrir pull request",
+      "trigger": "PreToolUse",
+      "matcher": "^(execute_bash|mcp_github_create_pull_request)$",
+      "action": { "type": "command", "command": "{{hooks_dir}}/kiro-hook.sh quality-gate" },
+      "timeout": 600
+    }
+  ]
+}

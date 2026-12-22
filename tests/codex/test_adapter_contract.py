@@ -60,7 +60,16 @@ class AdapterContractTest(unittest.TestCase):
             for manifest in manifests
             for root in json.loads(manifest.read_text(encoding="utf-8"))["skills"]
         }
-        existing_roots = {_ROOT / "core/skills", *_ROOT.glob("harness/*/skills")}
+        # Only plugin-packaged harnesses ship skills through a plugin manifest; Kiro installs
+        # its skills as symlinks through installers/kiro and has no plugin manifest.
+        existing_roots = {
+            _ROOT / "core/skills",
+            *(
+                skills
+                for skills in _ROOT.glob("harness/*/skills")
+                if _ROOT.joinpath(f".{skills.parent.name}-plugin/plugin.json").is_file()
+            ),
+        }
         self.assertEqual(existing_roots, declared_roots)
         self.assertTrue(all(root.is_dir() for root in declared_roots))
         packaged = {

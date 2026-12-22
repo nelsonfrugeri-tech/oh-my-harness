@@ -14,6 +14,7 @@ and hooks, install the repository marketplace and its `oh-my-harness` plugin, th
 its hook definitions through `/hooks`. Run `python3 installers/codex/install.py` and validate with
 `python3 installers/codex/install.py --check` only when custom agents, global guidance, or local integrations
 are also required; the full adapter runbook lives in `harness/codex/skills/codex/SKILL.md`.
+For Kiro CLI, follow the native adapter runbook in `harness/kiro/skills/kiro/SKILL.md`.
 
 Never translate one harness adapter into another during machine setup. The versioned adapter is the
 source of truth for its global files, agents, hooks, workflows, and MCP integration behavior.

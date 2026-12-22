@@ -1,0 +1,6 @@
+{
+  "name": "harness",
+  "description": "Agente padrão com delete_file removido; exclusões passam pelo shell (rm) e pedem permissão.",
+  "tools": ["*"],
+  "excludedTools": ["delete_file"]
+}

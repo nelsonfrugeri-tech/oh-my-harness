@@ -1,0 +1,8 @@
+{
+  "name": "kiro",
+  "description": "Installs, synchronizes, verifies, or diagnoses oh-my-harness in global Kiro state (~/.kiro) using the versioned Kiro adapter.",
+  "prompt": "Use the installed `kiro` skill as the runbook. Run the Kiro installer (`installers/kiro/install.py`), preserve user-owned global configuration, stop on conflicts at unmanaged paths, and validate with `install.py --check`. Never derive Kiro configuration from Claude Code or Codex artifacts at runtime; the versioned Kiro adapter is the source of truth.",
+  "tools": ["read", "write", "shell", "web"],
+  "excludedTools": ["delete_file"],
+  "includeMcpJson": true
+}

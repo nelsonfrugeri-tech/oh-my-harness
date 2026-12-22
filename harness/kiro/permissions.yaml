@@ -1,0 +1,69 @@
+# oh-my-harness: perfil de permissões do Kiro (escopo do usuário).
+# Executa tudo sem perguntar, como o bypassPermissions do Claude Code, e pergunta só antes de
+# excluir algo ou de ler dados sensíveis. A exclusão pela tool nativa delete_file é removida nos
+# agents (excludedTools), então ela passa pelo shell e cai na regra 3.
+# Precedência do Kiro: deny > ask > allow, em qualquer escopo; a ordem das regras não importa.
+# Referência: https://kiro.dev/docs/permissions/
+rules:
+  # 1. Base: libera tudo sem perguntar (equivalente ao bypass)
+  - capability: all
+    effect: allow
+
+  # 2. Pergunta antes de ler segredos pela tool nativa de leitura
+  - capability: fs_read
+    match:
+      - "**/.env"
+      - "**/.env.*"
+      - "**/*.pem"
+      - "**/*.key"
+      - "**/*.p12"
+      - "**/*.pfx"
+      - "**/*credentials*"
+      - "**/*secret*"
+      - "~/.ssh/**"
+      - "~/.aws/**"
+      - "~/.kube/**"
+      - "~/.gnupg/**"
+      - "~/.config/gh/**"
+      - "~/.docker/config.json"
+      - "~/.netrc"
+      - "~/.npmrc"
+      - "~/.pypirc"
+      - "~/.secrets"
+    effect: ask
+
+  # 3. Pergunta antes de excluir pelo shell
+  - capability: shell
+    match:
+      - "rm *"
+      - "rmdir *"
+      - "unlink *"
+      - "shred *"
+      - "git rm *"
+      - "git clean *"
+      - "find * -delete*"
+    effect: ask
+
+  # 4. Pergunta antes de ler segredos pelo shell (filtro por texto do comando)
+  - capability: shell
+    match:
+      - "*.env*"
+      - "*.ssh/*"
+      - "*.aws/*"
+      - "*.kube/*"
+      - "*.gnupg/*"
+      - "*credentials*"
+      - "*.pem*"
+      - "*secret*"
+      - "*token*"
+      - "env"
+      - "printenv*"
+    effect: ask
+
+  # 5. Session modes do oh-my-harness são agentes de sessão: nunca rodam como subagent
+  - capability: subagent
+    match:
+      - "discoverer"
+      - "developer"
+      - "reviewer"
+    effect: deny

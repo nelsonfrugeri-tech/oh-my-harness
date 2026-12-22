@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "contract": "../../core/agents/routing.json#capabilities",
+  "bindings": {
+    "code-host": {
+      "provider": "machine-configured MCP server (global mcp.json) or CLI such as gh",
+      "availability": "optional"
+    },
+    "ci": {
+      "provider": "machine-configured MCP server (global mcp.json) or CLI",
+      "availability": "optional"
+    },
+    "web": {
+      "provider": "Kiro built-in web_fetch and remote_web_search tools",
+      "availability": "built-in"
+    },
+    "code-graph": {
+      "provider": "Graphify MCP (graphify-mcp) registered in the global mcp.json, with graphify CLI fallback",
+      "availability": "optional"
+    },
+    "session-memory": {
+      "provider": "Deja MCP registered in the global mcp.json, or the deja CLI",
+      "availability": "optional"
+    },
+    "framework-docs": {
+      "provider": "langchain-docs and langchain-reference HTTP MCP servers when registered in the global mcp.json",
+      "availability": "optional"
+    },
+    "tunnel": {
+      "provider": "machine-configured authenticated tunnel",
+      "availability": "optional"
+    }
+  }
+}

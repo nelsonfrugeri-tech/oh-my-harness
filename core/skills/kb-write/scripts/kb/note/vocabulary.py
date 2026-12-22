@@ -19,6 +19,7 @@ class Harness(StrEnum):
     CLAUDE_CODE = "claude-code"
     CODEX = "codex"
     CURSOR = "cursor"
+    KIRO = "kiro"
 
 
 class Scope(StrEnum):
