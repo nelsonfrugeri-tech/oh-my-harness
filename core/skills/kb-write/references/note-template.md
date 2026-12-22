@@ -29,7 +29,7 @@ version: 1
 created_at: "<RFC 3339 UTC>"
 updated_at: "<RFC 3339 UTC>"
 generated:
-  harness: "<claude-code|codex|cursor>"
+  harness: "<claude-code|codex|cursor|kiro>"
   model: null
   session_id: "<ID real da sessão>"
   cwd: "<caminho absoluto>"
@@ -138,7 +138,7 @@ version: 1
 created_at: "<RFC 3339 UTC>"
 updated_at: "<RFC 3339 UTC>"
 generated:
-  harness: "<claude-code|codex|cursor>"
+  harness: "<claude-code|codex|cursor|kiro>"
   model: null
   session_id: "<ID real da sessão>"
   cwd: "<caminho absoluto>"
@@ -255,7 +255,7 @@ version: 1
 created_at: "<RFC 3339 UTC>"
 updated_at: "<RFC 3339 UTC>"
 generated:
-  harness: "<claude-code|codex|cursor>"
+  harness: "<claude-code|codex|cursor|kiro>"
   model: null
   session_id: "<ID real da sessão>"
   cwd: "<caminho absoluto>"
@@ -364,7 +364,7 @@ version: 1
 created_at: "<RFC 3339 UTC>"
 updated_at: "<RFC 3339 UTC>"
 generated:
-  harness: "<claude-code|codex|cursor>"
+  harness: "<claude-code|codex|cursor|kiro>"
   model: null
   session_id: "<ID real da sessão>"
   cwd: "<caminho absoluto>"
@@ -461,7 +461,7 @@ version: 1
 created_at: "<RFC 3339 UTC>"
 updated_at: "<RFC 3339 UTC>"
 generated:
-  harness: "<claude-code|codex|cursor>"
+  harness: "<claude-code|codex|cursor|kiro>"
   model: null
   session_id: "<ID real da sessão>"
   cwd: "<caminho absoluto>"

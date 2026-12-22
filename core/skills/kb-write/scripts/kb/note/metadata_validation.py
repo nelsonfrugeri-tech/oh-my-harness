@@ -44,7 +44,7 @@ def _provenance(fm: Frontmatter, context: ValidationContext) -> list[ValidationI
     gen = fm.generated
     issues: list[ValidationIssue] = []
     if not isinstance(gen.harness, Harness):
-        issues.append(ValidationIssue('generated.harness', 'must be claude-code, codex or cursor'))
+        issues.append(ValidationIssue('generated.harness', 'must be claude-code, codex, cursor or kiro'))
     if not gen.session_id.strip():
         issues.append(ValidationIssue('generated.session_id', 'must not be empty'))
     if not gen.cwd.startswith('/'):

@@ -1,0 +1,30 @@
+{
+  "format": "kiro-agent-json",
+  "path_template": "harness/kiro/agents/{role}.json",
+  "canonical_fields": ["name", "description", "local_skills", "instructions", "routes"],
+  "allowed_overlays": ["tools", "permissions", "description_suffix", "prompt_addendum", "welcome_message"],
+  "defaults": {
+    "excludedTools": ["delete_file"],
+    "includeMcpJson": true
+  },
+  "overlays": {
+    "ai-engineer": {"tools": ["read", "write", "shell", "web", "@mcp"]},
+    "architect": {"tools": ["read", "web", "@mcp"]},
+    "software-engineer": {"tools": ["read", "write", "shell", "web", "@mcp"]},
+    "evidence-reviewer": {
+      "tools": ["read", "shell", "web", "@mcp"],
+      "permissions": {"rules": [{"capability": "fs_write", "effect": "deny"}]}
+    },
+    "tech-pm": {"tools": ["read", "web", "@mcp"]},
+    "knowledge-base": {
+      "tools": ["read", "write", "shell", "web", "@mcp"],
+      "description_suffix": " Delegate with the parent session id and workspace cwd.",
+      "prompt_addendum": "## Kiro binding\n\n- You run as a Kiro subagent: never ask the user anything; return results, pending links, and required decisions to the principal session.\n- Provenance: `generated.harness` is `kiro`; `generated.session_id` is the parent session id given in the delegation prompt (format `sess_<uuid>`), never invented; if it is absent, return to the principal session asking for it. `generated.cwd` is the absolute workspace root given by the principal session.\n- Pass the parent transcript with `--transcript`, located by exact session id as the kb-write skill documents for Kiro, never by newest file."
+    },
+    "site": {"tools": ["read", "write", "shell", "web", "@mcp"]},
+    "explorer": {"tools": ["read", "write", "shell", "web", "@mcp"]},
+    "discoverer": {"tools": ["*"], "welcome_message": "oh-my-harness · discoverer: plano aprovado, sem código de produto."},
+    "developer": {"tools": ["*"], "welcome_message": "oh-my-harness · developer: implementa o plano em worktree isolado e abre PR draft."},
+    "reviewer": {"tools": ["*"], "welcome_message": "oh-my-harness · reviewer: review triado, comentários inline e um veredito."}
+  }
+}
