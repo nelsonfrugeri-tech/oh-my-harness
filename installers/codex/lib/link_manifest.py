@@ -8,6 +8,19 @@ from lib.atomic_file import atomic_write
 from lib.layout import InstallLayout
 
 
+def _resolve_directory(path: Path) -> Path:
+    """Resolve a managed directory, failing on symlink loops in every Python version.
+
+    Python 3.13 stopped raising for symlink loops in non-strict Path.resolve; only strict
+    resolution still reports them (OSError ELOOP; RuntimeError before 3.13). A missing
+    directory is legitimate before the first install, so it falls back to lexical resolution.
+    """
+    try:
+        return path.resolve(strict=True)
+    except FileNotFoundError:
+        return path.resolve()
+
+
 class ManagedLinkManifest:
     def __init__(self, layout: InstallLayout, conflict: Type[RuntimeError]) -> None:
         self._layout = layout
@@ -59,8 +72,8 @@ class ManagedLinkManifest:
         try:
             return self._parse_entries(json.loads(content))
         except (ValueError, OSError, RuntimeError) as error:
-            # Directory containment also calls Path.resolve, whose symlink-loop errors can
-            # be RuntimeError; malformed records must still fail as a conflict.
+            # Directory containment resolves managed directories strictly; symlink-loop errors
+            # are OSError (RuntimeError before 3.13) and must still fail as a conflict.
             raise self._invalid_manifest() from error
 
     def _parse_entries(self, data: object) -> tuple[tuple[Path, Path], ...]:
@@ -97,12 +110,12 @@ class ManagedLinkManifest:
             return True
         parents = (self._layout.personal_skills, self._layout.installed_hooks)
         safe_parent = any(
-            canonical.parent == parent.resolve() and not parent.is_symlink()
+            canonical.parent == _resolve_directory(parent) and not parent.is_symlink()
             for parent in parents
         )
         # Older adapters recorded agent symlinks before switching to managed copies.
         legacy_agent = (
-            canonical.parent == self._layout.custom_agents.resolve()
+            canonical.parent == _resolve_directory(self._layout.custom_agents)
             and not self._layout.custom_agents.is_symlink()
             and target.suffix == ".toml"
         )
@@ -111,7 +124,7 @@ class ManagedLinkManifest:
     def _canonical_target(self, target: Path) -> Path:
         try:
             # Resolve home aliases, never the final link whose ownership is being checked.
-            return target.parent.resolve() / target.name
+            return _resolve_directory(target.parent) / target.name
         except (OSError, RuntimeError) as error:
             raise self._conflict(
                 f"não foi possível resolver diretório gerenciado: {target.parent}"
