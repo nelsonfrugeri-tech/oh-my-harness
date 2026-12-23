@@ -28,8 +28,8 @@ installation and verification before the CLI can use a different profile.
 | Agents | `~/.kiro/agents/<role>.json`, rendered from `core/agents/routing.json` roles plus `harness/kiro/agents.spec.json` overlays | rendered by the installer |
 | Machine overlays | `~/.kiro/omh/local/<role>.md`, added as a `file://` resource when present; never in the repository | machine-local |
 | Hooks | `~/.kiro/hooks/oh-my-harness.json` calling `~/.kiro/omh/hooks/kiro-hook.sh <hook>` | `harness/kiro/hooks/` + `installers/kiro/kiro-hook.sh` + `core/hooks/` |
-| Permissions | `~/.kiro/settings/permissions.yaml` by-pass profile, installed and checked by default; opt out with `--skip-permission-profile` | `harness/kiro/permissions.yaml` |
-| Default agent | `chat.defaultAgent = harness` (removes `delete_file`) | installer |
+| Permissions | `~/.kiro/settings/permissions.yaml` by-pass profile, installed and checked by default; opt out with `--skip-permission-profile` | `harness/kiro/permissions.yaml` + `~/.kiro/omh/local/permissions.yaml` (machine-local rules, appended) |
+| Default agent | `chat.defaultAgent = harness` (removes `delete_file`); a replaced value is recorded as `previous_default_agent` in `~/.kiro/omh/manifest.json` | installer |
 | Tool providers | `harness/kiro/capabilities.json` | adapter contract |
 
 ## By-pass permission profile
@@ -37,16 +37,39 @@ installation and verification before the CLI can use a different profile.
 The installer installs the profile below and `--check` verifies it by default. Pass
 `--skip-permission-profile` to preserve the existing permission configuration; install and check
 then ignore `permissions.yaml`, and sub-agents prompt for every call the parent session's policy
-does not cover. `--install-permission-profile` is deprecated and has no effect. The installer
-refuses to replace an unowned or modified permission file. In the active global home it also
-requires the `harness` default agent before replacing the policy and preserves an explicitly
-selected different agent. When staging in an alternate home, configure the default agent
-before activating that profile.
+does not cover. `--install-permission-profile` is deprecated and has no effect.
+
+The installed profile is the adapter profile followed by the rules of the machine-local file
+`~/.kiro/omh/local/permissions.yaml`, when it exists. That file holds a top-level `rules:` block
+list and, optionally, `policies:`; the installer appends its rules to the `rules` list and
+copies `policies:`. Because Kiro applies deny > ask > allow in any order, local `deny` and `ask`
+rules keep their effect over the profile's `allow`. The manifest records the hash of the
+generated content, and `--check` compares the installed file with the adapter plus local result,
+so editing the local file requires a new install.
+
+When `settings/permissions.yaml` is unowned (absent from the manifest) or a managed copy you
+edited, the installer does not refuse. It moves the file to `~/.kiro/omh/backup-*`, copies it to
+`omh/local/permissions.yaml` if that file does not exist yet, and writes the merged profile. The
+log names the backup, the created or kept local file, and the number of merged rules. A copied
+managed profile repeats the adapter rules, so review the local file and keep only your own rules.
+If a file has other top-level keys, flow-style `rules:`, tabs, or several documents, the
+installer refuses and names the file to fix, or `--skip-permission-profile`.
+
+In the active global home the profile requires `chat.defaultAgent = harness`, because `harness`
+excludes `delete_file` and deletion then falls to the shell `ask` rule. A different value is
+replaced by `harness`; the previous value is saved as `previous_default_agent` in
+`~/.kiro/omh/manifest.json` and the log prints a warning. To restore it, run
+`kiro-cli settings chat.defaultAgent <value>`, which leaves `delete_file` without a prompt. With
+`--skip-permission-profile` the installer keeps a user-selected agent. When staging in an
+alternate home, configure the default agent before activating that profile.
 
 `capability: all` allows tool capabilities and excludes `sandbox_network`. Kiro's built-in
 protected-path rules still apply. The profile asks about known shell and MCP deletion operations
 and about reading or editing sensitive paths through file tools or recognizable shell commands.
 The rules match paths and command text. They cannot identify sensitive content by themselves.
+Shell patterns match the whole sub-command and `*` spans spaces and slashes, so each name needs a
+path boundary (` .env`, `/.env`, `.key` at the end of an argument, `secrets/`): commands such as
+`process.env`, `d.keys()`, or `grep secret_key src` do not ask.
 The precedence is deny > ask > allow in every scope. `delete_file` shares `fs_write`
 with edits, so every managed agent excludes it and deletion goes through `rm`, which asks. The
 default agent must be `harness` (or another agent without `delete_file`): `kiro_default` still has

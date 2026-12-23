@@ -290,8 +290,11 @@ For a new machine, [`INSTRUCTIONS.md`](INSTRUCTIONS.md) is the bootstrap entrypo
 
 From a clone, follow the [Kiro runbook](harness/kiro/skills/kiro/SKILL.md).
 The installer manages agents, steering, skills, hooks, and the global permission profile under
-`~/.kiro`. The profile lets sub-agents follow the main agent's rules in Kiro CLI V3; pass
-`--skip-permission-profile` to preserve your existing permissions instead (see the runbook).
+`~/.kiro`. The profile lets sub-agents follow the main agent's rules in Kiro CLI V3. An existing
+`permissions.yaml` goes to a backup and to `~/.kiro/omh/local/permissions.yaml`, whose rules are
+appended to the profile, and a different `chat.defaultAgent` is replaced by `harness` with the old
+value saved in `~/.kiro/omh/manifest.json`. Pass `--skip-permission-profile` to preserve your
+existing permissions and default agent instead (see the runbook).
 
 ```bash
 python3 installers/kiro/install.py --skip-integrations

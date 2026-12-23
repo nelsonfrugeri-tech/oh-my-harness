@@ -23,19 +23,21 @@ class KiroInstallerTest(unittest.TestCase):
         self.kiro_home = Path(temp.name).resolve() / "Kiro User's Home"
         self.installer = kiro.Installer(ROOT, ROOT / 'harness/kiro', self.kiro_home, integrations=False)
 
-    def test_unowned_permissions_are_preserved_before_any_vendor_changes(self):
+    def test_unmergeable_unowned_permissions_are_preserved_before_any_vendor_changes(self):
         permissions = self.kiro_home / 'settings/permissions.yaml'
         permissions.parent.mkdir(parents=True)
-        permissions.write_text('# Local policy\nrules:\n', encoding='utf-8')
+        permissions.write_text('# Local policy\ntrust_all: true\n', encoding='utf-8')
         self.installer.integrations = True
         with patch.object(self.installer, 'install_vendor') as vendor, \
                 patch.object(self.installer, 'install_mcp'), \
                 patch.object(self.installer, 'set_default_agent'):
-            with self.assertRaisesRegex(kiro.InstallConflict, 'arquivo sem dono.*--skip-permission-profile'):
+            with self.assertRaisesRegex(kiro.InstallConflict, 'trust_all.*omh/local/permissions.yaml.*'
+                                        '--skip-permission-profile'):
                 self.installer.install()
         vendor.assert_not_called()
-        self.assertEqual('# Local policy\nrules:\n', permissions.read_text(encoding='utf-8'))
+        self.assertEqual('# Local policy\ntrust_all: true\n', permissions.read_text(encoding='utf-8'))
         self.assertFalse(self.installer.manifest_path.exists())
+        self.assertFalse((self.kiro_home / 'omh/local/permissions.yaml').exists())
 
     def adapter_profile(self):
         return (ROOT / 'harness/kiro/permissions.yaml').read_text(encoding='utf-8')
@@ -124,18 +126,6 @@ class KiroInstallerTest(unittest.TestCase):
                     with self.subTest(operation=operation.__name__):
                         with self.assertRaisesRegex(kiro.InstallConflict, 'KIRO_HOME'):
                             operation()
-        self.assertFalse(installer.manifest_path.exists())
-
-    def test_global_default_install_refuses_user_selected_default_agent(self):
-        with patch.object(kiro.Path, 'home', return_value=self.kiro_home.parent):
-            installer = kiro.Installer(ROOT, ROOT / 'harness/kiro', self.kiro_home.parent / '.kiro', True)
-            response = CompletedProcess([], 0, stdout='custom-agent (global)\n', stderr='')
-            with patch.object(kiro.subprocess, 'run', return_value=response) as cli, \
-                    patch.object(installer, 'install_vendor') as vendor:
-                with self.assertRaisesRegex(kiro.InstallConflict, 'custom-agent'):
-                    installer.install()
-        self.assertEqual(1, cli.call_count)
-        vendor.assert_not_called()
         self.assertFalse(installer.manifest_path.exists())
 
     def test_rendered_hooks_parse_paths_with_spaces_and_apostrophes(self):
