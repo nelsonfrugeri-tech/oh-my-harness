@@ -289,8 +289,9 @@ For a new machine, [`INSTRUCTIONS.md`](INSTRUCTIONS.md) is the bootstrap entrypo
 ### Kiro CLI
 
 From a clone, follow the [Kiro runbook](harness/kiro/skills/kiro/SKILL.md).
-The installer manages agents, steering, skills, and hooks under `~/.kiro`. The existing
-permissions are preserved unless you explicitly request the optional profile described in the runbook.
+The installer manages agents, steering, skills, hooks, and the global permission profile under
+`~/.kiro`. The profile lets sub-agents follow the main agent's rules in Kiro CLI V3; pass
+`--skip-permission-profile` to preserve your existing permissions instead (see the runbook).
 
 ```bash
 python3 installers/kiro/install.py --skip-integrations

@@ -140,7 +140,7 @@ class Renderer:
 
 class Installer:
     def __init__(self, source: Path, adapter: Path, home: Path, integrations: bool,
-                 install_permission_profile: bool = False) -> None:
+                 install_permission_profile: bool = True) -> None:
         self.source, self.adapter, self.home = source, adapter, home
         self.omh = home / "omh"
         self.manifest_path = self.omh / "manifest.json"
@@ -291,10 +291,11 @@ class Installer:
             current = path.read_bytes()
             if path in files and current == files[path].encode("utf-8"):
                 continue
+            hint = " (use --skip-permission-profile para preservá-lo)" if path == self.permission_profile else ""
             if path not in managed_files:
-                raise InstallConflict(f"recusando substituir arquivo sem dono: {path}")
+                raise InstallConflict(f"recusando substituir arquivo sem dono: {path}{hint}")
             if managed_files[path] != sha(current):
-                raise InstallConflict(f"recusando substituir arquivo gerenciado modificado: {path}")
+                raise InstallConflict(f"recusando substituir arquivo gerenciado modificado: {path}{hint}")
         for path in set(links) | set(managed_links):
             if not (path.exists() or path.is_symlink()):
                 continue
@@ -426,18 +427,26 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Instala oh-my-harness no estado global do Kiro CLI.")
     parser.add_argument("--check", action="store_true", help="Valida sem alterar arquivos.")
     parser.add_argument("--skip-integrations", action="store_true", help="Não instala skills e MCP externos.")
-    parser.add_argument("--install-permission-profile", action="store_true",
-                        help="Instala ou verifica explicitamente o perfil global permissivo do oh-my-harness.")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--skip-permission-profile", action="store_true",
+                         help="Não instala nem verifica ~/.kiro/settings/permissions.yaml. Sem ele, os "
+                              "sub-agents do Kiro CLI V3 voltam a pedir aprovação para chamadas que a "
+                              "política da sessão principal não cobre.")
+    profile.add_argument("--install-permission-profile", action="store_true",
+                         help="Obsoleto: sem efeito; o perfil já é instalado e verificado por padrão.")
     parser.add_argument("--source", type=Path, default=script_root, help="Raiz do repositório oh-my-harness.")
     parser.add_argument("--adapter", type=Path, default=script_root / "harness/kiro", help="Diretório do adapter Kiro.")
     parser.add_argument("--kiro-home", type=Path, default=Path.home() / ".kiro")
     args = parser.parse_args()
+    if args.install_permission_profile:
+        print("aviso: --install-permission-profile está obsoleto e não tem efeito; "
+              "o perfil de permissões é instalado por padrão", file=sys.stderr)
     source = args.source.expanduser().resolve()
     if not (source / "core/agents/routing.json").is_file():
         print(f"erro: {source} não é a raiz do oh-my-harness (use --source)", file=sys.stderr)
         return 1
     installer = Installer(source, args.adapter.expanduser().resolve(), args.kiro_home.expanduser().resolve(),
-                          not args.skip_integrations, args.install_permission_profile)
+                          not args.skip_integrations, not args.skip_permission_profile)
     try:
         lines = installer.validate() if args.check else installer.install()
     except (InstallConflict, OSError, ValueError, subprocess.SubprocessError) as error:

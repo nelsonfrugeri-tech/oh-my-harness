@@ -28,22 +28,26 @@ installation and verification before the CLI can use a different profile.
 | Agents | `~/.kiro/agents/<role>.json`, rendered from `core/agents/routing.json` roles plus `harness/kiro/agents.spec.json` overlays | rendered by the installer |
 | Machine overlays | `~/.kiro/omh/local/<role>.md`, added as a `file://` resource when present; never in the repository | machine-local |
 | Hooks | `~/.kiro/hooks/oh-my-harness.json` calling `~/.kiro/omh/hooks/kiro-hook.sh <hook>` | `harness/kiro/hooks/` + `installers/kiro/kiro-hook.sh` + `core/hooks/` |
-| Permissions | `~/.kiro/settings/permissions.yaml` by-pass profile, via `--install-permission-profile` | `harness/kiro/permissions.yaml` |
+| Permissions | `~/.kiro/settings/permissions.yaml` by-pass profile, installed and checked by default; opt out with `--skip-permission-profile` | `harness/kiro/permissions.yaml` |
 | Default agent | `chat.defaultAgent = harness` (removes `delete_file`) | installer |
 | Tool providers | `harness/kiro/capabilities.json` | adapter contract |
 
 ## By-pass permission profile
 
-The default install preserves the existing permission configuration. Pass
-`--install-permission-profile` to explicitly install or check the profile below. The installer
+The installer installs the profile below and `--check` verifies it by default. Pass
+`--skip-permission-profile` to preserve the existing permission configuration; install and check
+then ignore `permissions.yaml`, and sub-agents prompt for every call the parent session's policy
+does not cover. `--install-permission-profile` is deprecated and has no effect. The installer
 refuses to replace an unowned or modified permission file. In the active global home it also
 requires the `harness` default agent before replacing the policy and preserves an explicitly
 selected different agent. When staging in an alternate home, configure the default agent
 before activating that profile.
 
 `capability: all` allows tool capabilities and excludes `sandbox_network`. Kiro's built-in
-protected-path rules still apply. The profile's `ask` rules cover shell deletion and reading
-secrets by tool or shell, with precedence deny > ask > allow in every scope. `delete_file` shares `fs_write`
+protected-path rules still apply. The profile asks about known shell and MCP deletion operations
+and about reading or editing sensitive paths through file tools or recognizable shell commands.
+The rules match paths and command text. They cannot identify sensitive content by themselves.
+The precedence is deny > ask > allow in every scope. `delete_file` shares `fs_write`
 with edits, so every managed agent excludes it and deletion goes through `rm`, which asks. The
 default agent must be `harness` (or another agent without `delete_file`): `kiro_default` still has
 it. A `subagent` deny rule enforces that the session modes never run as subagents.
@@ -60,9 +64,15 @@ SessionStart stdout is injected as context. Kiro has no hook trust prompt; hook 
 
 Start a mode with `kiro-cli chat --agent discoverer|developer|reviewer`. Modes have every tool
 (`*`) except `delete_file` and orchestrate specialists through `invoke_sub_agent`; specialists
-run as subagents and inherit steering, MCP, and the parent's permissions (the most restrictive
-policy wins). `evidence-reviewer` denies `fs_write`; its shell remains available for tests, so
-read-only is enforced for file tools only.
+run as subagents and inherit steering and MCP. In Kiro CLI V3, every sub-agent tool call is
+checked against the parent session's policy (user and workspace `permissions.yaml`, the parent
+agent's permissions, and approvals given earlier in the session) and against the sub-agent's own
+permissions. The stricter result wins, and a call the parent session's policy does not cover
+prompts even when the sub-agent allows it
+([Sub-agent permissions](https://kiro.dev/docs/custom-agents/subagents/)). The global profile
+is therefore installed by default so sub-agents follow the same rules as the main agent; no
+managed agent carries its own `allow` rules. `evidence-reviewer` denies `fs_write`; its shell
+remains available for tests, so read-only is enforced for file tools only.
 
 ## Integrations
 

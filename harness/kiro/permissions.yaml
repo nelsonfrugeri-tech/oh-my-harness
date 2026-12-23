@@ -1,7 +1,7 @@
 # oh-my-harness: perfil de permissões do Kiro (escopo do usuário).
-# Executa tudo sem perguntar, como o bypassPermissions do Claude Code, e pergunta só antes de
-# excluir algo ou de ler dados sensíveis. A exclusão pela tool nativa delete_file é removida nos
-# agents (excludedTools), então ela passa pelo shell e cai na regra 3.
+# Libera operações rotineiras e pede confirmação para exclusões conhecidas e para
+# leitura ou edição de caminhos sensíveis. Os agentes do adapter excluem delete_file.
+# Os padrões usam nomes e caminhos, sem classificar o conteúdo dos arquivos.
 # Precedência do Kiro: deny > ask > allow, em qualquer escopo; a ordem das regras não importa.
 # Referência: https://kiro.dev/docs/permissions/
 rules:
@@ -9,8 +9,8 @@ rules:
   - capability: all
     effect: allow
 
-  # 2. Pergunta antes de ler segredos pela tool nativa de leitura
-  - capability: fs_read
+  # 2. Pergunta antes de ler ou alterar caminhos sensíveis pelas tools de arquivos
+  - capability: filesystem
     match:
       - "**/.env"
       - "**/.env.*"
@@ -20,6 +20,8 @@ rules:
       - "**/*.pfx"
       - "**/*credentials*"
       - "**/*secret*"
+      - "**/{auth,login,private,secrets,credentials,pii,finance,financeiro,financial,payments,pagamentos}/**"
+      - "**/{auth,login,token,tokens,accounts,customers,clientes,cpf,pii,payroll,folha-pagamento}*.{json,yaml,yml,toml,ini,db,sqlite,sqlite3,csv,xlsx}"
       - "~/.ssh/**"
       - "~/.aws/**"
       - "~/.kube/**"
@@ -30,6 +32,8 @@ rules:
       - "~/.npmrc"
       - "~/.pypirc"
       - "~/.secrets"
+      - "~/.kiro/settings/**"
+      - "**/.git/config"
     effect: ask
 
   # 3. Pergunta antes de excluir pelo shell
@@ -39,12 +43,14 @@ rules:
       - "rmdir *"
       - "unlink *"
       - "shred *"
+      - "trash *"
+      - "trash-put *"
       - "git rm *"
       - "git clean *"
       - "find * -delete*"
     effect: ask
 
-  # 4. Pergunta antes de ler segredos pelo shell (filtro por texto do comando)
+  # 4. Pergunta antes de trabalhar com caminhos sensíveis reconhecíveis no shell
   - capability: shell
     match:
       - "*.env*"
@@ -52,15 +58,48 @@ rules:
       - "*.aws/*"
       - "*.kube/*"
       - "*.gnupg/*"
+      - "*.config/gh/*"
+      - "*.docker/config.json*"
+      - "*.kiro/settings/*"
+      - "*.git/config*"
+      - "*.netrc*"
+      - "*.npmrc*"
+      - "*.pypirc*"
       - "*credentials*"
       - "*.pem*"
+      - "*.key*"
+      - "*.p12*"
+      - "*.pfx*"
       - "*secret*"
-      - "*token*"
+      - "*token=*"
+      - "*token.json*"
+      - "*tokens.json*"
+      - "*auth/*"
+      - "*login/*"
+      - "*private/*"
+      - "*pii/*"
+      - "*finance/*"
+      - "*financeiro/*"
+      - "*financial/*"
+      - "*payments/*"
+      - "*pagamentos/*"
+      - "*customers.csv*"
+      - "*clientes.csv*"
+      - "*payroll.csv*"
+      - "*folha-pagamento*"
       - "env"
       - "printenv*"
     effect: ask
 
-  # 5. Session modes do oh-my-harness são agentes de sessão: nunca rodam como subagent
+  # 5. Pergunta antes de chamar operações de exclusão identificadas pelo nome no MCP
+  - capability: mcp
+    match:
+      - "*delete*"
+      - "*remove*"
+      - "*trash*"
+    effect: ask
+
+  # 6. Session modes do oh-my-harness são agentes de sessão: nunca rodam como subagent
   - capability: subagent
     match:
       - "discoverer"
