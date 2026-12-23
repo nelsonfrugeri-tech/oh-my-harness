@@ -56,7 +56,7 @@ class PermissionProfileMergeTest(unittest.TestCase):
         self.home = Path(temp.name).resolve() / 'kiro-home'
         self.installer = kiro.Installer(ROOT, ROOT / 'harness/kiro', self.home, integrations=False)
         self.profile = self.home / 'settings/permissions.yaml'
-        self.local = self.home / 'omh/local/permissions.yaml'
+        self.local_profile = self.home / 'omh/local/permissions.yaml'
         self.adapter_rules = yaml.safe_load(ADAPTER)['rules']
 
     def write(self, path: Path, text: str) -> None:
@@ -74,13 +74,13 @@ class PermissionProfileMergeTest(unittest.TestCase):
     def test_unowned_profile_moves_to_backup_and_local_and_its_rules_are_appended(self):
         self.write(self.profile, USER_PROFILE)
         log = self.installer.install()
-        self.assertEqual(USER_PROFILE, self.local.read_text(encoding='utf-8'))
+        self.assertEqual(USER_PROFILE, self.local_profile.read_text(encoding='utf-8'))
         backup = self.installer.backup / 'settings/permissions.yaml'
         self.assertEqual(USER_PROFILE, backup.read_text(encoding='utf-8'))
         self.assertTrue(self.profile.read_text(encoding='utf-8').startswith(ADAPTER))
         self.assertEqual(self.adapter_rules + [USER_RULE], self.installed()['rules'])
         self.assert_owned_and_checked()
-        for expected in (f'backup: {self.profile}', f'local criado: {self.local}', 'regras fundidas: 1 regra(s)'):
+        for expected in (f'backup: {self.profile}', f'local criado: {self.local_profile}', 'regras fundidas: 1 regra(s)'):
             self.assertTrue(any(line.startswith(expected) for line in log), f'{expected!r} ausente em {log}')
 
     def test_modified_managed_profile_keeps_user_edits_through_local(self):
@@ -88,22 +88,22 @@ class PermissionProfileMergeTest(unittest.TestCase):
         edited = self.profile.read_text(encoding='utf-8') + '  - capability: web_fetch\n    effect: deny\n'
         self.profile.write_text(edited, encoding='utf-8')
         self.installer.install()
-        self.assertEqual(edited, self.local.read_text(encoding='utf-8'))
+        self.assertEqual(edited, self.local_profile.read_text(encoding='utf-8'))
         self.assertIn({'capability': 'web_fetch', 'effect': 'deny'}, self.installed()['rules'])
         self.assertEqual(self.adapter_rules, self.installed()['rules'][:len(self.adapter_rules)])
         self.assert_owned_and_checked()
 
     def test_existing_local_profile_is_kept_and_the_user_file_only_goes_to_backup(self):
         local = 'rules:\n  - capability: web_search\n    effect: ask\n'
-        self.write(self.local, local)
+        self.write(self.local_profile, local)
         self.write(self.profile, USER_PROFILE)
         log = self.installer.install()
-        self.assertEqual(local, self.local.read_text(encoding='utf-8'))
+        self.assertEqual(local, self.local_profile.read_text(encoding='utf-8'))
         backup = self.installer.backup / 'settings/permissions.yaml'
         self.assertEqual(USER_PROFILE, backup.read_text(encoding='utf-8'))
         self.assertEqual(self.adapter_rules + [{'capability': 'web_search', 'effect': 'ask'}],
                          self.installed()['rules'])
-        self.assertTrue(any(line.startswith(f'local mantido: {self.local}') for line in log), log)
+        self.assertTrue(any(line.startswith(f'local mantido: {self.local_profile}') for line in log), log)
         self.assert_owned_and_checked()
 
     def test_supported_local_layouts_merge_into_valid_yaml(self):
@@ -123,7 +123,7 @@ class PermissionProfileMergeTest(unittest.TestCase):
         }
         for name, (local, rules, policies) in cases.items():
             with self.subTest(layout=name):
-                self.write(self.local, local)
+                self.write(self.local_profile, local)
                 self.installer.install()
                 data = self.installed()
                 self.assertEqual(self.adapter_rules + rules, data['rules'])
@@ -142,8 +142,8 @@ class PermissionProfileMergeTest(unittest.TestCase):
         }
         for name, local in cases.items():
             with self.subTest(case=name):
-                self.write(self.local, local)
-                with self.assertRaisesRegex(kiro.InstallConflict, rf'{self.local}.*`rules:`.*--skip-permission-profile'):
+                self.write(self.local_profile, local)
+                with self.assertRaisesRegex(kiro.InstallConflict, rf'{self.local_profile}.*`rules:`.*--skip-permission-profile'):
                     self.installer.install()
                 self.assertFalse(self.profile.exists())
                 self.assertFalse(self.installer.manifest_path.exists())
@@ -156,14 +156,14 @@ class PermissionProfileMergeTest(unittest.TestCase):
                 with self.assertRaisesRegex(kiro.InstallConflict, str(self.profile)):
                     self.installer.install()
                 self.assertEqual(content, self.profile.read_bytes())
-                self.assertFalse(self.local.exists())
+                self.assertFalse(self.local_profile.exists())
                 self.assertFalse(self.installer.manifest_path.exists())
 
     def test_check_compares_with_adapter_plus_local_and_reinstall_follows_local_edits(self):
-        self.write(self.local, USER_PROFILE)
+        self.write(self.local_profile, USER_PROFILE)
         self.installer.install()
         self.assertEqual(self.adapter_rules + [USER_RULE], self.installed()['rules'])
-        self.write(self.local, 'rules:\n  - capability: web_fetch\n    effect: deny\n')
+        self.write(self.local_profile, 'rules:\n  - capability: web_fetch\n    effect: deny\n')
         lines = self.installer.validate()
         self.assertEqual(['FALHA', f'divergente: {self.profile}'], [lines[0], *[l for l in lines if 'permissions' in l]])
         self.installer.install()
@@ -172,7 +172,7 @@ class PermissionProfileMergeTest(unittest.TestCase):
         self.assert_owned_and_checked()
 
     def test_skip_permission_profile_ignores_the_local_profile(self):
-        self.write(self.local, 'trust_all: true\n')
+        self.write(self.local_profile, 'trust_all: true\n')
         skipping = kiro.Installer(ROOT, ROOT / 'harness/kiro', self.home, integrations=False,
                                   install_permission_profile=False)
         skipping.install()
