@@ -50,14 +50,24 @@ rules:
       - "find * -delete*"
     effect: ask
 
-  # 4. Pergunta antes de trabalhar com caminhos sensíveis reconhecíveis no shell
+  # 4. Pergunta antes de trabalhar com caminhos sensíveis reconhecíveis no shell.
+  #    No shell, * casa qualquer sequência (inclusive espaço e /) e o padrão é comparado com o
+  #    subcomando inteiro. Por isso cada nome exige uma fronteira de caminho: espaço, /, = ou
+  #    aspas antes de .env; fim, espaço ou aspas depois de .pem/.key; / depois de diretório.
+  #    Assim process.env, os.environ, d.keys(), grep secret_key e test_credentials.py não perguntam.
   - capability: shell
     match:
-      - "*.env*"
+      # .env, .env.* e .envrc como argumento ou caminho
+      - "* .env*"
+      - "*/.env*"
+      - "*=.env*"
+      - '*".env*'
+      - "*'.env*"
+      # Diretórios e arquivos de configuração com credenciais no home
       - "*.ssh/*"
       - "*.aws/*"
       - "*.kube/*"
-      - "*.gnupg/*"
+      - "*.gnupg*"
       - "*.config/gh/*"
       - "*.docker/config.json*"
       - "*.kiro/settings/*"
@@ -65,33 +75,89 @@ rules:
       - "*.netrc*"
       - "*.npmrc*"
       - "*.pypirc*"
-      - "*credentials*"
-      - "*.pem*"
-      - "*.key*"
-      - "*.p12*"
-      - "*.pfx*"
-      - "*secret*"
-      - "*token=*"
+      # Chaves e certificados pela extensão no fim do argumento
+      - "*.pem"
+      - "*.pem *"
+      - '*.pem"*'
+      - "*.pem'*"
+      - "*.key"
+      - "*.key *"
+      - '*.key"*'
+      - "*.key'*"
+      - "*.p12"
+      - "*.p12 *"
+      - '*.p12"*'
+      - "*.p12'*"
+      - "*.pfx"
+      - "*.pfx *"
+      - '*.pfx"*'
+      - "*.pfx'*"
+      # Segredos e credenciais por nome de arquivo ou diretório
+      - "*secrets/*"
+      - "*secret/*"
+      - "*secret.json*"
+      - "*secrets.json*"
+      - "*secret.yaml*"
+      - "*secrets.yaml*"
+      - "*secret.yml*"
+      - "*secrets.yml*"
+      - "*secrets.toml*"
+      - "*client_secret.json*"
+      - "*client_secret_*.apps.googleusercontent.com.json*"
+      - "*/.secrets*"
+      - "kubectl * secret*"
+      - "*credentials.json*"
+      - "*credentials.db*"
+      - "*credentials.yaml*"
+      - "*credentials.yml*"
+      - "*credentials.toml*"
+      - "*.git-credentials*"
+      - "*/credentials"
+      - "*/credentials *"
+      - "*credentials/*"
       - "*token.json*"
       - "*tokens.json*"
-      - "*auth/*"
-      - "*login/*"
-      - "*private/*"
-      - "*pii/*"
-      - "*finance/*"
-      - "*financeiro/*"
-      - "*financial/*"
-      - "*payments/*"
-      - "*pagamentos/*"
+      - "gh auth token*"
+      # Diretórios de dados sensíveis (o mesmo conjunto da regra 2, exceto private)
+      - "*/auth/*"
+      - "* auth/*"
+      - "*/login/*"
+      - "* login/*"
+      - "*/pii/*"
+      - "* pii/*"
+      - "*/finance/*"
+      - "* finance/*"
+      - "*/financeiro/*"
+      - "* financeiro/*"
+      - "*/financial/*"
+      - "* financial/*"
+      - "*/payments/*"
+      - "* payments/*"
+      - "*/pagamentos/*"
+      - "* pagamentos/*"
       - "*customers.csv*"
       - "*clientes.csv*"
       - "*payroll.csv*"
-      - "*folha-pagamento*"
+      - "*/folha-pagamento*"
+      - "* folha-pagamento*"
+      # Variáveis de ambiente
       - "env"
       - "printenv*"
     effect: ask
 
-  # 5. Pergunta antes de chamar operações de exclusão identificadas pelo nome no MCP
+  # 5. Pergunta antes de trabalhar com um diretório private pelo shell. Regra separada porque o
+  #    exclude vale para a regra inteira: os diretórios de sistema do macOS em /private não perguntam.
+  - capability: shell
+    match:
+      - "*/private/*"
+      - "* private/*"
+    exclude:
+      - "*/private/var/*"
+      - "*/private/tmp/*"
+      - "*/private/etc/*"
+    effect: ask
+
+  # 6. Pergunta antes de chamar operações de exclusão identificadas pelo nome no MCP
   - capability: mcp
     match:
       - "*delete*"
@@ -99,7 +165,7 @@ rules:
       - "*trash*"
     effect: ask
 
-  # 6. Session modes do oh-my-harness são agentes de sessão: nunca rodam como subagent
+  # 7. Session modes do oh-my-harness são agentes de sessão: nunca rodam como subagent
   - capability: subagent
     match:
       - "discoverer"
