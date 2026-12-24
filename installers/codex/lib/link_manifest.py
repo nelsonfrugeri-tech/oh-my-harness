@@ -5,20 +5,8 @@ from pathlib import Path
 from typing import Type
 
 from lib.atomic_file import atomic_write
+from lib.directory_resolution import resolve_directory
 from lib.layout import InstallLayout
-
-
-def _resolve_directory(path: Path) -> Path:
-    """Resolve a managed directory, failing on symlink loops in every Python version.
-
-    Python 3.13 stopped raising for symlink loops in non-strict Path.resolve; only strict
-    resolution still reports them (OSError ELOOP; RuntimeError before 3.13). A missing
-    directory is legitimate before the first install, so it falls back to lexical resolution.
-    """
-    try:
-        return path.resolve(strict=True)
-    except FileNotFoundError:
-        return path.resolve()
 
 
 class ManagedLinkManifest:
@@ -110,12 +98,12 @@ class ManagedLinkManifest:
             return True
         parents = (self._layout.personal_skills, self._layout.installed_hooks)
         safe_parent = any(
-            canonical.parent == _resolve_directory(parent) and not parent.is_symlink()
+            canonical.parent == resolve_directory(parent) and not parent.is_symlink()
             for parent in parents
         )
         # Older adapters recorded agent symlinks before switching to managed copies.
         legacy_agent = (
-            canonical.parent == _resolve_directory(self._layout.custom_agents)
+            canonical.parent == resolve_directory(self._layout.custom_agents)
             and not self._layout.custom_agents.is_symlink()
             and target.suffix == ".toml"
         )
@@ -124,7 +112,7 @@ class ManagedLinkManifest:
     def _canonical_target(self, target: Path) -> Path:
         try:
             # Resolve home aliases, never the final link whose ownership is being checked.
-            return _resolve_directory(target.parent) / target.name
+            return resolve_directory(target.parent) / target.name
         except (OSError, RuntimeError) as error:
             raise self._conflict(
                 f"não foi possível resolver diretório gerenciado: {target.parent}"
