@@ -20,8 +20,9 @@ rules:
       - "**/*.pfx"
       - "**/*credentials*"
       - "**/*secret*"
-      - "**/{auth,login,private,secrets,credentials,pii,finance,financeiro,financial,payments,pagamentos}/**"
-      - "**/{auth,login,token,tokens,accounts,customers,clientes,cpf,pii,payroll,folha-pagamento}*.{json,yaml,yml,toml,ini,db,sqlite,sqlite3,csv,xlsx}"
+      # Nome exato ou seguido de . _ -: token.json e auth_config.yaml perguntam; tokenizer.json e authors.yml não.
+      - "**/{auth,login,token,tokens,accounts,customers,clientes,cpf,pii,payroll,folha-pagamento}.{json,yaml,yml,toml,ini,db,sqlite,sqlite3,csv,xlsx}"
+      - "**/{auth,login,token,tokens,accounts,customers,clientes,cpf,pii,payroll,folha-pagamento}[._-]*.{json,yaml,yml,toml,ini,db,sqlite,sqlite3,csv,xlsx}"
       - "~/.ssh/**"
       - "~/.aws/**"
       - "~/.kube/**"
@@ -36,7 +37,29 @@ rules:
       - "**/.git/config"
     effect: ask
 
-  # 3. Pergunta antes de excluir pelo shell
+  # 3. Pergunta antes de ler ou alterar diretórios de dados sensíveis pelas tools de arquivos.
+  #    Regra separada porque o exclude vale para a regra inteira: o código de dependências
+  #    (google/auth em site-packages, @firebase/auth em node_modules) não pergunta.
+  #    Arquivos sensíveis dentro delas continuam perguntando pela regra 2.
+  - capability: filesystem
+    match:
+      - "**/{auth,login,secrets,credentials,pii,finance,financeiro,financial,payments,pagamentos}/**"
+    exclude:
+      - "**/node_modules/**"
+      - "**/site-packages/**"
+    effect: ask
+
+  # 4. Pergunta antes de ler ou alterar um diretório private pelas tools de arquivos. Regra
+  #    separada pelo mesmo motivo da regra 7: no macOS /tmp e $TMPDIR resolvem para /private/tmp
+  #    e /private/var/folders, e esses diretórios de sistema não perguntam.
+  - capability: filesystem
+    match:
+      - "**/private/**"
+    exclude:
+      - "/private/{var,tmp,etc}/**"
+    effect: ask
+
+  # 5. Pergunta antes de excluir pelo shell
   - capability: shell
     match:
       - "rm *"
@@ -50,7 +73,7 @@ rules:
       - "find * -delete*"
     effect: ask
 
-  # 4. Pergunta antes de trabalhar com caminhos sensíveis reconhecíveis no shell.
+  # 6. Pergunta antes de trabalhar com caminhos sensíveis reconhecíveis no shell.
   #    No shell, * casa qualquer sequência (inclusive espaço e /) e o padrão é comparado com o
   #    subcomando inteiro. Por isso cada nome exige uma fronteira de caminho: espaço, /, = ou
   #    aspas antes de .env; fim, espaço ou aspas depois de .pem/.key; / depois de diretório.
@@ -118,7 +141,7 @@ rules:
       - "*token.json*"
       - "*tokens.json*"
       - "gh auth token*"
-      # Diretórios de dados sensíveis (o mesmo conjunto da regra 2, exceto private)
+      # Diretórios de dados sensíveis (o mesmo conjunto da regra 3, exceto private)
       - "*/auth/*"
       - "* auth/*"
       - "*/login/*"
@@ -145,7 +168,7 @@ rules:
       - "printenv*"
     effect: ask
 
-  # 5. Pergunta antes de trabalhar com um diretório private pelo shell. Regra separada porque o
+  # 7. Pergunta antes de trabalhar com um diretório private pelo shell. Regra separada porque o
   #    exclude vale para a regra inteira: os diretórios de sistema do macOS em /private não perguntam.
   - capability: shell
     match:
@@ -157,7 +180,7 @@ rules:
       - "*/private/etc/*"
     effect: ask
 
-  # 6. Pergunta antes de chamar operações de exclusão identificadas pelo nome no MCP
+  # 8. Pergunta antes de chamar operações de exclusão identificadas pelo nome no MCP
   - capability: mcp
     match:
       - "*delete*"
@@ -165,7 +188,7 @@ rules:
       - "*trash*"
     effect: ask
 
-  # 7. Session modes do oh-my-harness são agentes de sessão: nunca rodam como subagent
+  # 9. Session modes do oh-my-harness são agentes de sessão: nunca rodam como subagent
   - capability: subagent
     match:
       - "discoverer"
