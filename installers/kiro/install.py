@@ -40,6 +40,120 @@ class InstallConflict(RuntimeError):
     pass
 
 
+# ---------------------------------------------------------------- permission profile merge
+
+TOP_LEVEL_KEY = re.compile(r"([A-Za-z_][\w-]*):(?:[ ]+(.*?))?[ ]*$")
+EMPTY_VALUES = ("", "[]", "null", "~")
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _is_content(line: str) -> bool:
+    stripped = line.strip()
+    return bool(stripped) and not stripped.startswith("#")
+
+
+def yaml_sections(text: str) -> dict[str, tuple[str, list[str]]]:
+    """Split a block-style YAML mapping into top-level key -> (inline value, block lines).
+
+    Only the subset the merge can preserve is accepted: one document, top-level keys at column 0,
+    spaces for indentation. Raises ValueError with the reason otherwise.
+    """
+    sections: dict[str, tuple[str, list[str]]] = {}
+    current: list[str] | None = None
+    seen_content = False
+    for number, line in enumerate(text.splitlines(), start=1):
+        if "\t" in line[: _indent(line) + 1] and line.strip():
+            raise ValueError(f"linha {number}: use espaços, não tabulação, na indentação")
+        if not _is_content(line):
+            if current is not None:
+                current.append(line)
+            continue
+        if line[0] == " " or line == "-" or line.startswith("- "):
+            if current is None:
+                raise ValueError(f"linha {number}: conteúdo fora de uma chave de topo")
+            current.append(line)
+            continue
+        if line.rstrip() == "---" and not seen_content:
+            seen_content = True
+            continue
+        seen_content = True
+        match = TOP_LEVEL_KEY.fullmatch(line)
+        if not match:
+            raise ValueError(f"linha {number}: chave de topo não suportada: {line.strip()!r}")
+        key, inline = match.group(1), re.sub(r"(^|\s+)#.*$", "", match.group(2) or "")
+        if key in sections:
+            raise ValueError(f"linha {number}: chave {key!r} repetida")
+        current = []
+        sections[key] = (inline, current)
+    return sections
+
+
+def reindent_sequence(lines: list[str], indent: int) -> tuple[list[str], int]:
+    """Shift a block sequence so its items start at `indent`; returns the lines and item count."""
+    content = [line for line in lines if _is_content(line)]
+    if not content:
+        return [], 0
+    base = _indent(content[0])
+    if not content[0].lstrip().startswith("-"):
+        raise ValueError("`rules:` precisa ser uma lista em bloco (itens começando com `- `)")
+    if any(_indent(line) < base for line in content):
+        raise ValueError("indentação da lista `rules:` inconsistente")
+    shift = indent - base
+    shifted = []
+    for line in lines:
+        if not line.strip():
+            shifted.append("")
+        elif shift >= 0:
+            shifted.append(" " * shift + line)
+        else:
+            shifted.append(line[min(-shift, _indent(line)):])
+    while shifted and not shifted[-1]:
+        shifted.pop()
+    items = sum(1 for line in content if _indent(line) == base and line.lstrip().startswith("-"))
+    return shifted, items
+
+
+def merge_permissions(adapter: str, local: str, local_path: Path) -> tuple[str, int]:
+    """Append the rules (and policies) of the machine-local profile to the adapter profile.
+
+    Kiro applies deny > ask > allow regardless of order, so appended deny/ask rules keep their
+    effect. Returns the generated profile and the number of local rules merged.
+    """
+    adapter_sections = yaml_sections(adapter)
+    keys = list(adapter_sections)
+    if not keys or keys[-1] != "rules" or adapter_sections["rules"][0]:
+        raise InstallConflict("perfil do adapter precisa terminar com a lista `rules:` em bloco")
+    local_sections = yaml_sections(local)
+    extra = sorted(set(local_sections) - {"rules", "policies"})
+    if extra:
+        raise ValueError(f"chaves não suportadas: {', '.join(extra)} (aceitas: rules, policies)")
+    rules, count = [], 0
+    if "rules" in local_sections:
+        inline, block = local_sections["rules"]
+        if inline not in EMPTY_VALUES or (inline and any(_is_content(line) for line in block)):
+            raise ValueError("`rules:` precisa ser uma lista em bloco, não um valor na mesma linha")
+        rules, count = reindent_sequence(block, 2)
+    policies = []
+    if "policies" in local_sections:
+        if "policies" in adapter_sections:
+            raise InstallConflict("o perfil do adapter já define `policies:`; remova-o do arquivo local")
+        inline, block = local_sections["policies"]
+        policies = [f"policies: {inline}".rstrip(), *block]
+        while policies and not policies[-1].strip():
+            policies.pop()
+    if not count and not policies:
+        return adapter, 0
+    merged = adapter.rstrip("\n") + "\n"
+    if rules:
+        merged += f"\n  # Regras locais anexadas pelo instalador: {local_path}\n" + "\n".join(rules) + "\n"
+    if policies:
+        merged += f"\n# Policies locais anexadas pelo instalador: {local_path}\n" + "\n".join(policies) + "\n"
+    return merged, count
+
+
 def setting_value(text: str) -> str:
     return re.sub(r"\s*\((global|workspace)\)$", "", text.strip()).strip('"')
 
@@ -140,13 +254,19 @@ class Renderer:
 
 class Installer:
     def __init__(self, source: Path, adapter: Path, home: Path, integrations: bool,
-                 install_permission_profile: bool = False) -> None:
+                 install_permission_profile: bool = True) -> None:
         self.source, self.adapter, self.home = source, adapter, home
         self.omh = home / "omh"
         self.manifest_path = self.omh / "manifest.json"
         self.integrations = integrations
         self.install_permission_profile = install_permission_profile
         self.permission_profile = self.home / "settings/permissions.yaml"
+        self.local_permissions = self.omh / "local/permissions.yaml"
+        # Set by plan_permission_profile when an unowned or modified profile must move to omh/local.
+        self.permission_migration: str | None = None
+        self.pending_local_permissions: str | None = None
+        self.merged_local_rules = 0
+        self.previous_default_agent: str | None = None
         self.global_scope = home == (Path.home() / ".kiro").resolve()
         self.renderer = Renderer(source, adapter)
         self.backup: Path | None = None
@@ -174,7 +294,7 @@ class Installer:
             action["command"] = action["command"].replace("{{hooks_dir}}/kiro-hook.sh", wrapper)
         files[self.home / "hooks/oh-my-harness.json"] = json.dumps(hooks, indent=2, ensure_ascii=False) + "\n"
         if self.install_permission_profile:
-            files[self.permission_profile] = (self.adapter / "permissions.yaml").read_text(encoding="utf-8")
+            files[self.permission_profile] = self.permission_content()
         skills = sorted(p.parent for p in (*self.source.glob("core/skills/*/SKILL.md"), *self.adapter.glob("skills/*/SKILL.md")))
         # Vendor skills already cloned stay linked; --skip-integrations only skips fetching them.
         for name, spec in INTEGRATIONS["skills"].items():
@@ -187,6 +307,66 @@ class Installer:
             links[self.home / "skills" / skill.name] = skill
         return files, links
 
+    def permission_content(self) -> str:
+        adapter = (self.adapter / "permissions.yaml").read_text(encoding="utf-8")
+        local = self.pending_local_permissions
+        origin = self.local_permissions
+        if local is None:
+            self.require_local_path(origin)
+            if not origin.exists():
+                return adapter
+            if not origin.is_file():
+                raise InstallConflict(f"recusando perfil local que não é arquivo: {origin}")
+            try:
+                local = origin.read_text(encoding="utf-8-sig")
+            except UnicodeDecodeError as error:
+                raise InstallConflict(f"perfil local não está em UTF-8: {origin}") from error
+        try:
+            content, self.merged_local_rules = merge_permissions(adapter, local, origin)
+        except ValueError as error:
+            source = self.permission_profile if self.pending_local_permissions is not None else origin
+            raise InstallConflict(
+                f"não foi possível fundir {source} ao perfil do oh-my-harness: {error}. Deixe nesse arquivo "
+                "só `rules:` com uma lista em bloco (e, se quiser, `policies:`); o instalador o guarda em "
+                f"{origin} e anexa as regras ao perfil. Ou rode com --skip-permission-profile para manter "
+                "suas permissões sem o perfil") from error
+        return content
+
+    def plan_permission_profile(self, manifest: dict) -> None:
+        """Decide, before any write, whether the current profile moves to backup and omh/local."""
+        path = self.permission_profile
+        self.require_local_path(path)
+        if not self.install_permission_profile or path.is_symlink() or not path.is_file():
+            return  # absent: nothing to keep; link or directory: preflight refuses it
+        current = path.read_bytes()
+        if current == self.permission_content().encode("utf-8"):
+            return
+        digest = manifest["files"].get(str(path))
+        if digest == sha(current):
+            return
+        self.permission_migration = "sem dono" if digest is None else "gerenciado e modificado"
+        if not self.local_permissions.exists():
+            try:
+                self.pending_local_permissions = current.decode("utf-8-sig")
+            except UnicodeDecodeError as error:
+                raise InstallConflict(f"recusando migrar {path}: o arquivo não está em UTF-8") from error
+            self.permission_content()
+
+    def install_permission_file(self, content: str) -> None:
+        path = self.permission_profile
+        if self.permission_migration:
+            self.move_to_backup(path, f"perfil {self.permission_migration}; regras preservadas em {self.local_permissions}")
+            if self.pending_local_permissions is not None:
+                write_atomic(self.local_permissions, self.pending_local_permissions)
+                self.log.append(f"local criado: {self.local_permissions} (cópia de {path}; revise regras "
+                                "repetidas do perfil do adapter)")
+            else:
+                self.log.append(f"local mantido: {self.local_permissions}; o arquivo anterior ficou só no backup")
+        self.install_file(path, content)
+        if self.merged_local_rules:
+            self.log.append(f"regras fundidas: {self.merged_local_rules} regra(s) de {self.local_permissions} "
+                            f"anexadas a {path}")
+
     # ------------------------------------------------------------ manifest
 
     def load_manifest(self) -> dict:
@@ -196,7 +376,8 @@ class Installer:
         if not self.manifest_path.exists():
             return {"version": MANIFEST_VERSION, "files": {}, "links": {}}
         data = json.loads(self.manifest_path.read_text(encoding="utf-8"))
-        if data.get("version") != MANIFEST_VERSION:
+        previous = data.get("previous_default_agent")
+        if data.get("version") != MANIFEST_VERSION or not isinstance(previous, (str, type(None))):
             raise InstallConflict(f"manifesto inválido: {self.manifest_path}")
         return data
 
@@ -215,15 +396,18 @@ class Installer:
     def install(self) -> list[str]:
         self.require_matching_global_home()
         manifest = self.load_manifest()
+        self.previous_default_agent = manifest.get("previous_default_agent")
         retained_files = {}
         if not self.install_permission_profile:
             path = str(self.permission_profile)
             if path in manifest["files"]:
                 retained_files[path] = manifest["files"].pop(path)
+        self.plan_permission_profile(manifest)
         files, links = self.desired()
         self.preflight(files, links, manifest)
         if self.global_scope and self.install_permission_profile:
-            self.require_compatible_default(self.configured_default_agent(require_known=True))
+            # Fail before any write when the CLI cannot report the current default agent.
+            self.configured_default_agent(require_known=True)
         if self.integrations:
             for name in INTEGRATIONS["skills"]:
                 git_dir = self.omh / "vendor" / name / ".git"
@@ -248,7 +432,7 @@ class Installer:
         if self.install_permission_profile:
             if self.global_scope:
                 self.set_default_agent(require_harness=True)
-            self.install_file(self.permission_profile, files[self.permission_profile])
+            self.install_permission_file(files[self.permission_profile])
         self.write_manifest(files, links, retained_files)
         if self.global_scope:
             if self.integrations:
@@ -291,6 +475,8 @@ class Installer:
             current = path.read_bytes()
             if path in files and current == files[path].encode("utf-8"):
                 continue
+            if path == self.permission_profile and self.permission_migration:
+                continue  # moved to backup and omh/local by install_permission_file
             if path not in managed_files:
                 raise InstallConflict(f"recusando substituir arquivo sem dono: {path}")
             if managed_files[path] != sha(current):
@@ -326,6 +512,8 @@ class Installer:
             "files": dict(sorted(file_hashes.items())),
             "links": {str(p): str(t) for p, t in sorted(links.items())},
         }
+        if self.previous_default_agent:
+            data["previous_default_agent"] = self.previous_default_agent
         write_atomic(self.manifest_path, json.dumps(data, indent=2) + "\n")
         self.log.append(f"manifesto: {self.manifest_path}")
 
@@ -363,25 +551,32 @@ class Installer:
                 raise InstallConflict("não foi possível consultar chat.defaultAgent; perfil de permissões preservado")
         return None
 
-    @staticmethod
-    def require_compatible_default(value: str | None) -> None:
-        if value and value != DEFAULT_AGENT:
-            raise InstallConflict(f"perfil de permissões exige chat.defaultAgent = {DEFAULT_AGENT}; atual: {value}")
-
     def set_default_agent(self, require_harness: bool = False) -> None:
+        """Select the harness agent; the permission profile replaces any other default.
+
+        harness excludes delete_file, so deletion falls to the shell ask rule. Without the
+        profile (require_harness=False) a user-selected agent is kept.
+        """
         value = self.configured_default_agent(require_known=require_harness)
-        if require_harness:
-            self.require_compatible_default(value)
         if value == DEFAULT_AGENT:
             self.log.append(f"ok: chat.defaultAgent = {DEFAULT_AGENT}")
-        elif value:
+            return
+        if value and not require_harness:
             self.log.append(f"aviso: chat.defaultAgent = {value}; mantido (o by-pass exige o agent {DEFAULT_AGENT})")
+            return
+        # `kiro-cli agent set-default` rejects v3-format agents (and still exits 0), so the
+        # documented setting is the only path; read it back instead of trusting the exit code.
+        subprocess.run(["kiro-cli", "settings", "chat.defaultAgent", DEFAULT_AGENT], capture_output=True, text=True)
+        if self.configured_default_agent(require_known=require_harness) != DEFAULT_AGENT:
+            previous = f" (valor anterior: {value})" if value else ""
+            raise InstallConflict(f"não foi possível definir chat.defaultAgent = {DEFAULT_AGENT}{previous}")
+        if value:
+            self.previous_default_agent = value
+            self.log.append(f"aviso: chat.defaultAgent era {value}; definido {DEFAULT_AGENT} porque o perfil de "
+                            f"permissões exige um agent sem delete_file. Valor anterior salvo em "
+                            f"{self.manifest_path} (previous_default_agent); use --skip-permission-profile "
+                            f"para manter {value}")
         else:
-            # `kiro-cli agent set-default` rejects v3-format agents (and still exits 0), so the
-            # documented setting is the only path; read it back instead of trusting the exit code.
-            subprocess.run(["kiro-cli", "settings", "chat.defaultAgent", DEFAULT_AGENT], capture_output=True, text=True)
-            if self.configured_default_agent(require_known=require_harness) != DEFAULT_AGENT:
-                raise InstallConflict(f"não foi possível definir chat.defaultAgent = {DEFAULT_AGENT}")
             self.log.append(f"chat.defaultAgent definido: {DEFAULT_AGENT}")
 
     # ------------------------------------------------------------ check
@@ -426,18 +621,26 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Instala oh-my-harness no estado global do Kiro CLI.")
     parser.add_argument("--check", action="store_true", help="Valida sem alterar arquivos.")
     parser.add_argument("--skip-integrations", action="store_true", help="Não instala skills e MCP externos.")
-    parser.add_argument("--install-permission-profile", action="store_true",
-                        help="Instala ou verifica explicitamente o perfil global permissivo do oh-my-harness.")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--skip-permission-profile", action="store_true",
+                         help="Não instala nem verifica ~/.kiro/settings/permissions.yaml. Sem ele, os "
+                              "sub-agents do Kiro CLI V3 voltam a pedir aprovação para chamadas que a "
+                              "política da sessão principal não cobre.")
+    profile.add_argument("--install-permission-profile", action="store_true",
+                         help="Obsoleto: sem efeito; o perfil já é instalado e verificado por padrão.")
     parser.add_argument("--source", type=Path, default=script_root, help="Raiz do repositório oh-my-harness.")
     parser.add_argument("--adapter", type=Path, default=script_root / "harness/kiro", help="Diretório do adapter Kiro.")
     parser.add_argument("--kiro-home", type=Path, default=Path.home() / ".kiro")
     args = parser.parse_args()
+    if args.install_permission_profile:
+        print("aviso: --install-permission-profile está obsoleto e não tem efeito; "
+              "o perfil de permissões é instalado por padrão", file=sys.stderr)
     source = args.source.expanduser().resolve()
     if not (source / "core/agents/routing.json").is_file():
         print(f"erro: {source} não é a raiz do oh-my-harness (use --source)", file=sys.stderr)
         return 1
     installer = Installer(source, args.adapter.expanduser().resolve(), args.kiro_home.expanduser().resolve(),
-                          not args.skip_integrations, args.install_permission_profile)
+                          not args.skip_integrations, not args.skip_permission_profile)
     try:
         lines = installer.validate() if args.check else installer.install()
     except (InstallConflict, OSError, ValueError, subprocess.SubprocessError) as error:

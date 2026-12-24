@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Type
 
 from lib.atomic_file import atomic_write
+from lib.directory_resolution import resolve_directory
 from lib.layout import InstallLayout
 from lib.link_manifest import ManagedLinkManifest
 
@@ -101,7 +102,7 @@ class ManagedAgentCopies:
             parsed_target = Path(target)
             if not self._safe_target(parsed_target) or len(digest) != 64:
                 raise self._invalid_manifest()
-            parsed_target = parsed_target.parent.resolve() / parsed_target.name
+            parsed_target = resolve_directory(parsed_target.parent) / parsed_target.name
             try:
                 int(digest, 16)
             except ValueError as error:
@@ -146,7 +147,7 @@ class ManagedAgentCopies:
             return False
         try:
             # Normalize home aliases, never the agent leaf or a redirected agents directory.
-            return target.parent.resolve() == self._layout.codex_home.resolve() / "agents"
+            return resolve_directory(target.parent) == self._layout.codex_home.resolve() / "agents"
         except (OSError, RuntimeError) as error:
             raise self._invalid_manifest() from error
 
